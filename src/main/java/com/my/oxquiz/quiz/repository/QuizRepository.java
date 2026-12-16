@@ -1,0 +1,16 @@
+package com.my.oxquiz.quiz.repository;
+
+import com.my.oxquiz.quiz.entity.QuizEntity;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.stereotype.Repository;
+
+import java.util.Optional;
+
+@Repository
+public interface QuizRepository extends JpaRepository<QuizEntity, Long> {
+
+    // MySQL의 RAND() 함수를 사용해 퀴즈 1건을 무작위로 조회 (퀴즈 플레이용)
+    @Query(value = "SELECT * FROM quiz ORDER BY RAND() LIMIT 1", nativeQuery = true)
+    Optional<QuizEntity> findRandomQuiz();
+}
