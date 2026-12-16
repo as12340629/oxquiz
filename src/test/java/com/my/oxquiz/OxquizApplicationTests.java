@@ -1,0 +1,13 @@
+package com.my.oxquiz;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+
+@SpringBootTest
+class OxquizApplicationTests {
+
+	@Test
+	void contextLoads() {
+	}
+
+}
