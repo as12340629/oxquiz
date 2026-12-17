@@ -3,36 +3,38 @@
 <head>
     <meta charset="UTF-8">
     <title>OX 퀴즈 메인</title>
+    <link rel="stylesheet" th:href="@{/css/style.css}">
 </head>
 <body>
-<h1>OX 퀴즈 애플리케이션</h1>
+<!-- 공통 상단 메뉴 -->
+<div th:replace="~{fragments/header :: header}"></div>
 
-<!-- 비로그인 상태 -->
-<div th:if="${session.loginMember == null}">
-    <a th:href="@{/member/login}">로그인</a> |
-    <a th:href="@{/member/signup}">회원가입</a>
-</div>
+<main class="container">
+    <div class="card">
+        <h1 class="page-title">OX 퀴즈 애플리케이션</h1>
+        <p>관리자 승인을 받은 회원이라면 누구나 랜덤 OX 퀴즈에 도전하고 정답률을 기록할 수 있습니다.</p>
 
-<!-- 로그인 상태 -->
-<div th:if="${session.loginMember != null}">
-    <p>
-        <strong th:text="${session.loginMember.loginId}"></strong>님 환영합니다.
-        (권한: <span th:text="${session.loginMember.role}"></span> /
-        상태: <span th:text="${session.loginMember.status}"></span>)
-    </p>
+        <!-- 비로그인 상태 -->
+        <div th:if="${session.loginMember == null}" class="btn-group">
+            <a th:href="@{/member/login}" class="btn btn-primary">로그인하기</a>
+            <a th:href="@{/member/signup}" class="btn btn-secondary">회원가입</a>
+        </div>
 
-    <a th:href="@{/member/my-page}">마이페이지</a> |
-    <a th:href="@{/quiz/play}">퀴즈 풀기</a>
+        <!-- 로그인 상태 -->
+        <div th:if="${session.loginMember != null}" style="margin-top: 20px;">
+            <p>
+                현재 로그인 계정:
+                <strong th:text="${session.loginMember.loginId}"></strong>
+                (권한: <span th:text="${session.loginMember.role}"></span> /
+                상태: <span th:text="${session.loginMember.status}"></span>)
+            </p>
 
-    <!-- 관리자 전용 메뉴 -->
-    <span th:if="${session.loginMember.role.name() == 'ADMIN'}">
-            | <a th:href="@{/admin/quiz}">[관리자] 퀴즈 관리</a>
-            | <a th:href="@{/admin/member}">[관리자] 회원 관리</a>
-        </span>
-
-    <form th:action="@{/member/logout}" method="post" style="display:inline; margin-left:10px;">
-        <button type="submit">로그아웃</button>
-    </form>
-</div>
+            <div class="btn-group">
+                <a th:href="@{/quiz/play}" class="btn btn-primary">퀴즈 풀기 시작</a>
+                <a th:href="@{/member/my-page}" class="btn btn-secondary">내 정보 확인</a>
+            </div>
+        </div>
+    </div>
+</main>
 </body>
 </html>

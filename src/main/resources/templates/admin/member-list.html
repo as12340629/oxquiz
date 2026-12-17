@@ -1,10 +1,70 @@
 <!DOCTYPE html>
-<html lang="en">
+<html xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
-    <title>Title</title>
+    <title>회원 관리</title>
+    <link rel="stylesheet" th:href="@{/css/style.css}">
 </head>
 <body>
+<!-- 공통 상단 메뉴 -->
+<div th:replace="~{fragments/header :: header}"></div>
 
+<main class="container">
+    <div class="card">
+        <h2 class="page-title">회원 관리 목록</h2>
+
+        <!-- 승인 완료 후 리다이렉트 시 표시되는 안내 문구 -->
+        <div th:if="${message}" th:text="${message}" class="alert alert-success"></div>
+
+        <table class="data-table">
+            <thead>
+            <tr>
+                <th>번호</th>
+                <th>아이디</th>
+                <th>권한</th>
+                <th>승인 상태</th>
+                <th>맞은 수</th>
+                <th>틀린 수</th>
+                <th>가입일</th>
+                <th>관리</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="member : ${memberList}">
+                <td th:text="${member.id}">1</td>
+                <td th:text="${member.loginId}">user1</td>
+
+                <!-- 권한 배지 -->
+                <td>
+                    <span th:if="${member.role.name() == 'ADMIN'}" class="badge badge-admin">관리자</span>
+                    <span th:if="${member.role.name() == 'USER'}" class="badge badge-user">일반회원</span>
+                </td>
+
+                <!-- 상태 배지 -->
+                <td>
+                    <span th:if="${member.status.name() == 'PENDING'}" class="badge badge-pending">승인 대기</span>
+                    <span th:if="${member.status.name() == 'APPROVED'}" class="badge badge-approved">승인 완료</span>
+                </td>
+
+                <td th:text="${member.answerTrue}">0</td>
+                <td th:text="${member.answerFalse}">0</td>
+                <td th:text="${member.createdAt != null ? #temporals.format(member.createdAt, 'yyyy-MM-dd HH:mm') : '-'}">
+                    2026-12-17
+                </td>
+
+                <!-- 승인 버튼: PENDING 상태일 때만 출력 -->
+                <td>
+                    <form th:if="${member.status.name() == 'PENDING'}"
+                          th:action="@{/admin/member/{id}/approve(id=${member.id})}"
+                          method="post">
+                        <button type="submit" class="btn btn-success">승인</button>
+                    </form>
+                    <span th:if="${member.status.name() == 'APPROVED'}" style="color: #9ca3af;">완료</span>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+</main>
 </body>
 </html>

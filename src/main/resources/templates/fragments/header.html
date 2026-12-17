@@ -1,10 +1,41 @@
 <!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <title>Title</title>
-</head>
+<html xmlns:th="http://www.thymeleaf.org">
 <body>
+
+<!-- 다른 HTML에서 th:replace="~{fragments/header :: header}"로 불러다 쓰는 조각 -->
+<header th:fragment="header" class="top-nav">
+    <div class="nav-container">
+        <a th:href="@{/}" class="logo">OX QUIZ</a>
+
+        <nav class="nav-menu">
+            <!-- 1. 비로그인 상태 -->
+            <th:block th:if="${session.loginMember == null}">
+                <a th:href="@{/member/login}" class="nav-link">로그인</a>
+                <a th:href="@{/member/signup}" class="nav-btn">회원가입</a>
+            </th:block>
+
+            <!-- 2. 로그인 상태 (일반 회원 + 관리자 공통) -->
+            <th:block th:if="${session.loginMember != null}">
+                <span class="user-greeting">
+                    <strong th:text="${session.loginMember.loginId}"></strong>님
+                </span>
+                <a th:href="@{/member/my-page}" class="nav-link">마이페이지</a>
+                <a th:href="@{/quiz/play}" class="nav-link">퀴즈 풀기</a>
+
+                <!-- 3. 관리자(ADMIN) 전용 메뉴 -->
+                <th:block th:if="${session.loginMember.role.name() == 'ADMIN'}">
+                    <a th:href="@{/admin/quiz}" class="nav-link admin-link">퀴즈 관리</a>
+                    <a th:href="@{/admin/member}" class="nav-link admin-link">회원 관리</a>
+                </th:block>
+
+                <!-- 로그아웃 (POST 방식 필수) -->
+                <form th:action="@{/member/logout}" method="post" class="inline-form">
+                    <button type="submit" class="nav-btn-outline">로그아웃</button>
+                </form>
+            </th:block>
+        </nav>
+    </div>
+</header>
 
 </body>
 </html>
