@@ -1,10 +1,88 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
-    <title>Title</title>
+    <title>퀴즈 풀기</title>
+    <link rel="stylesheet" th:href="@{/css/style.css}">
+    <style>
+        /* 전체 상자 (가운데 정렬) */
+        .quiz-box {
+            max-width: 500px;
+            margin: 30px auto;
+            padding: 15px;
+            background-color: #fff9ec;
+            text-align: center;
+        }
+        /* 문제 카드 */
+        .quiz-question {
+            padding: 60px 15px;
+            background-color: white;
+            border: 2px solid #f5d58a;
+            border-bottom-width: 5px;
+            border-radius: 15px;
+            font-size: 20px;
+            font-weight: bold;
+            color: #3d2b1f;
+        }
+        /* 안내 칸 */
+        .quiz-guide {
+            padding: 12px;
+            background-color: #fff3d6;
+            border: 2px dashed #f0d28c;
+            border-radius: 12px;
+            color: #a0763a;
+            font-weight: bold;
+        }
+        /* 버튼 두 개를 나란히 */
+        .quiz-buttons {
+            display: flex;
+            gap: 10px;
+        }
+        .quiz-buttons button {
+            flex: 1;
+            padding: 10px;
+            border: none;
+            border-radius: 12px;
+            font-size: 40px;
+            font-weight: bold;
+            color: white;
+            cursor: pointer;
+        }
+        .quiz-buttons .btn-o {
+            background-color: #2f73e8;
+            border-bottom: 5px solid #2257b8;
+        }
+        .quiz-buttons .btn-x {
+            background-color: #e74c43;
+            border-bottom: 5px solid #b5342d;
+        }
+    </style>
 </head>
 <body>
+<div th:replace="~{fragments/header :: header}"></div>
+
+<div class="quiz-box">
+
+    <!-- 큰 네모 한 개: 문제가 있으면 문제, 없으면 안내 문구 -->
+    <div class="quiz-question">
+        <span th:if="${message != null}" th:text="${message}"></span>
+        <span th:if="${quiz != null}" th:text="${quiz.content}"></span>
+    </div>
+
+    <!-- 문제가 있을 때만 버튼 보이기 -->
+    <div th:if="${quiz != null}">
+        <p class="quiz-guide">O 또는 X 를 눌러 보세요!</p>
+
+        <form class="quiz-buttons" th:action="@{/quiz/check}" method="post">
+            <!-- 몇 번 문제인지 함께 보내기 -->
+            <input type="hidden" name="quizId" th:value="${quiz.id}">
+
+            <button type="submit" class="btn-o" name="userAnswer" value="true">O</button>
+            <button type="submit" class="btn-x" name="userAnswer" value="false">X</button>
+        </form>
+    </div>
+
+</div>
 
 </body>
 </html>
