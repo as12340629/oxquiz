@@ -31,6 +31,7 @@ public class AdminQuizController {
     // TODO (팀원 2): 신규 퀴즈 저장 후 목록으로 리다이렉트
     @PostMapping("/insert")
     public String insertQuiz(@ModelAttribute QuizDto quizDto) {
+        adminQuizService.insertQuiz(quizDto);
         return "redirect:/admin/quiz";
     }
 
