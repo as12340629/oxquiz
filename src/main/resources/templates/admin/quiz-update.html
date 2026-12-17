@@ -2,9 +2,38 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Title</title>
+    <title>퀴즈 수정</title>
 </head>
 <body>
+<h2>퀴즈 수정</h2>
+
+<form th:action="@{/admin/quiz/update}" method="post">
+
+    <input type="hidden" name="id" th:value="${quiz.id}">
+
+    <p>
+        문제:
+        <input type="text" name="content" th:value="${quiz.content}">
+    </p>
+
+    <p>
+        정답:
+        <input type="radio" name="answer" value="true"
+               th:checked="${quiz.answer == true}"> O
+
+        <input type="radio" name="answer" value="false"
+               th:checked="${quiz.answer == false}"> X
+    </p>
+
+    <p>
+        작성자:
+        <input type="text" name="writer" th:value="${quiz.writer}">
+    </p>
+
+    <button type="submit">수정</button>
+</form>
+
+<a th:href="@{/admin/quiz}">목록으로</a>
 
 </body>
 </html>

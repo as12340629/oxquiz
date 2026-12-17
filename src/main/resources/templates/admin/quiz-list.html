@@ -29,6 +29,7 @@
         <th>문제</th>
         <th>정답</th>
         <th>작성자</th>
+        <th>수정</th>
         <th>삭제</th>
     </tr>
     <tr th:each="quiz : ${quizList}">
@@ -36,6 +37,9 @@
         <td th:text="${quiz.content}"></td>
         <td th:text="${quiz.answer}"></td>
         <td th:text="${quiz.writer}"></td>
+        <td>
+            <a th:href="@{/admin/quiz/{id}(id=${quiz.id})}">수정</a>
+            </td>
         <td>
             <form th:action="@{/admin/quiz/delete}" method="post">
                 <input type="hidden" name="id" th:value="${quiz.id}">

@@ -45,6 +45,7 @@ public class AdminQuizController {
     // TODO (팀원 2): 퀴즈 수정 처리 후 목록으로 리다이렉트
     @PostMapping("/update")
     public String updateQuiz(@ModelAttribute QuizDto quizDto) {
+        adminQuizService.updateQuiz(quizDto);
         return "redirect:/admin/quiz";
     }
 
