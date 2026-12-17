@@ -1,39 +1,50 @@
 <!DOCTYPE html>
-<html lang="en">
+<html xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
     <title>퀴즈 수정</title>
+    <link rel="stylesheet" th:href="@{/css/style.css}">
 </head>
 <body>
-<h2>퀴즈 수정</h2>
+<div th:replace="~{fragments/header :: header}"></div>
 
-<form th:action="@{/admin/quiz/update}" method="post">
+<main class="container">
+    <div class="card card-narrow">
+        <h2 class="page-title">퀴즈 수정</h2>
 
-    <input type="hidden" name="id" th:value="${quiz.id}">
+        <form th:action="@{/admin/quiz/update}" method="post">
 
-    <p>
-        문제:
-        <input type="text" name="content" th:value="${quiz.content}">
-    </p>
+            <input type="hidden" name="id" th:value="${quiz.id}">
 
-    <p>
-        정답:
-        <input type="radio" name="answer" value="true"
-               th:checked="${quiz.answer == true}"> O
+            <div class="form-group">
+                <label>문제</label>
+                <input type="text" name="content" th:value="${quiz.content}" class="form-control">
+            </div>
 
-        <input type="radio" name="answer" value="false"
-               th:checked="${quiz.answer == false}"> X
-    </p>
+            <div class="form-group">
+                <label>정답</label>
+                <div>
+                    <input type="radio" name="answer" value="true"
+                           th:checked="${quiz.answer == true}"> O
+                    &nbsp;&nbsp;
+                    <input type="radio" name="answer" value="false"
+                           th:checked="${quiz.answer == false}"> X
+                </div>
+            </div>
 
-    <p>
-        작성자:
-        <input type="text" name="writer" th:value="${quiz.writer}">
-    </p>
+            <div class="form-group">
+                <label>작성자</label>
+                <input type="text" name="writer" th:value="${quiz.writer}" class="form-control">
+            </div>
 
-    <button type="submit">수정</button>
-</form>
+            <button type="submit" class="btn btn-primary btn-full">수정</button>
+        </form>
 
-<a th:href="@{/admin/quiz}">목록으로</a>
+        <div class="form-footer">
+            <a th:href="@{/admin/quiz}">목록으로</a>
+        </div>
+    </div>
+</main>
 
 </body>
 </html>
