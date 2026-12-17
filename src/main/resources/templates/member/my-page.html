@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>마이페이지</title>
+    <link rel="stylesheet" th:href="@{/css/style.css}">
+</head>
+<body>
+<div th:replace="~{fragments/header :: header}"></div>
+<h2>마이페이지</h2>
+
+<!-- 승인 대기 상태일 때만 출력 -->
+<p th:if="${member.status.name() == 'PENDING'}">승인 대기 중</p>
+
+<table border="1">
+    <tr>
+        <th>맞힌 문제</th>
+        <td th:text="${member.answerTrue}"></td>
+    </tr>
+    <tr>
+        <th>틀린 문제</th>
+        <td th:text="${member.answerFalse}"></td>
+    </tr>
+    <tr>
+        <th>정답률</th>
+        <!-- 소수점 첫째 자리까지 표시 -->
+        <td th:text="${#numbers.formatDecimal(correctRate, 1, 1)} + '%'"></td>
+    </tr>
+</table>
+
+<!-- 승인된 회원에게만 퀴즈 링크 출력 -->
+<p th:if="${member.status.name() == 'APPROVED'}">
+    <a th:href="@{/quiz/play}">퀴즈 풀러 가기</a>
+</p>
+
+<a th:href="@{/}">메인으로</a>
+
+</body>
+</html>
