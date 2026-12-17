@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
     <title>Title</title>
@@ -7,48 +7,64 @@
 </head>
 <body>
 <div th:replace="~{fragments/header :: header}"></div>
-<h2>퀴즈 목록</h2>
-<h3>퀴즈 등록</h3>
 
-<form th:action="@{/admin/quiz/insert}" method="post">
-    <p>
-        문제: <input type="text" name="content">
-    </p>
-    <p>
-        정답:
-        <input type="radio" name="answer" value="true"> O
-        <input type="radio" name="answer" value="false"> X
-    </p>
-    <p>
-        작성자: <input type="text" name="writer">
-    </p>
-    <button type="submit">등록</button>
-</form>
+<main class="container">
+    <div class="card" style="margin-bottom: 24px;">
+        <h2 class="page-title">퀴즈 목록</h2>
+        <h3 style="font-size: 17px; margin-bottom: 14px; color: #374151;">퀴즈 등록</h3>
 
-<table border="1">
-    <tr>
-        <th>번호</th>
-        <th>문제</th>
-        <th>정답</th>
-        <th>작성자</th>
-        <th>수정</th>
-        <th>삭제</th>
-    </tr>
-    <tr th:each="quiz, status : ${quizList}">
-        <td th:text="${status.index + 1}"></td>
-        <td th:text="${quiz.content}"></td>
-        <td th:text="${quiz.answer}"></td>
-        <td th:text="${quiz.writer}"></td>
-        <td>
-            <a th:href="@{/admin/quiz/{id}(id=${quiz.id})}">수정</a>
-            </td>
-        <td>
-            <form th:action="@{/admin/quiz/delete}" method="post">
-                <input type="hidden" name="id" th:value="${quiz.id}">
-                <button type="submit">삭제</button>
-            </form>
-        </td>
-    </tr>
-</table>
+        <form th:action="@{/admin/quiz/insert}" method="post">
+            <div class="form-group">
+                <label>문제</label>
+                <input type="text" name="content" class="form-control">
+            </div>
+            <div class="form-group">
+                <label>정답</label>
+                <div>
+                    <input type="radio" name="answer" value="true"> O
+                    &nbsp;&nbsp;
+                    <input type="radio" name="answer" value="false"> X
+                </div>
+            </div>
+            <div class="form-group">
+                <label>작성자</label>
+                <input type="text" name="writer" class="form-control">
+            </div>
+            <button type="submit" class="btn btn-primary">등록</button>
+        </form>
+    </div>
+
+    <div class="card">
+        <table class="data-table">
+            <thead>
+            <tr>
+                <th>번호</th>
+                <th>문제</th>
+                <th>정답</th>
+                <th>작성자</th>
+                <th>수정</th>
+                <th>삭제</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="quiz, status : ${quizList}">
+                <td th:text="${status.index + 1}"></td>
+                <td th:text="${quiz.content}"></td>
+                <td th:text="${quiz.answer}"></td>
+                <td th:text="${quiz.writer}"></td>
+                <td>
+                    <a th:href="@{/admin/quiz/{id}(id=${quiz.id})}" class="btn btn-success">수정</a>
+                </td>
+                <td>
+                    <form th:action="@{/admin/quiz/delete}" method="post" class="inline-form">
+                        <input type="hidden" name="id" th:value="${quiz.id}">
+                        <button type="submit" class="btn btn-secondary">삭제</button>
+                    </form>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+</main>
 </body>
 </html>
