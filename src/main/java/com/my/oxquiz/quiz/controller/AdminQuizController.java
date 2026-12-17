@@ -38,6 +38,7 @@ public class AdminQuizController {
     // TODO (팀원 2): 수정할 퀴즈 1건 조회 후 수정 폼 화면 이동
     @GetMapping("/{id}")
     public String updateForm(@PathVariable("id") Long id, Model model) {
+        model.addAttribute("quiz", adminQuizService.getQuizById(id));
         return "admin/quiz-update";
     }
 
