@@ -5,6 +5,37 @@
     <title>Title</title>
 </head>
 <body>
+<h2>퀴즈 목록</h2>
+<h3>퀴즈 등록</h3>
 
+<form th:action="@{/admin/quiz/insert}" method="post">
+    <p>
+        문제: <input type="text" name="content">
+    </p>
+    <p>
+        정답:
+        <input type="radio" name="answer" value="true"> O
+        <input type="radio" name="answer" value="false"> X
+    </p>
+    <p>
+        작성자: <input type="text" name="writer">
+    </p>
+    <button type="submit">등록</button>
+</form>
+
+<table border="1">
+    <tr>
+        <th>번호</th>
+        <th>문제</th>
+        <th>정답</th>
+        <th>작성자</th>
+    </tr>
+    <tr th:each="quiz : ${quizList}">
+        <td th:text="${quiz.id}"></td>
+        <td th:text="${quiz.content}"></td>
+        <td th:text="${quiz.answer}"></td>
+        <td th:text="${quiz.writer}"></td>
+    </tr>
+</table>
 </body>
 </html>

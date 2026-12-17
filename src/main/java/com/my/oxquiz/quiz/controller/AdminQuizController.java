@@ -10,18 +10,24 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import com.my.oxquiz.quiz.service.AdminQuizService;
+
 
 @Controller
 @RequestMapping("/admin/quiz")
 @RequiredArgsConstructor
+
 public class AdminQuizController {
+    private final AdminQuizService adminQuizService;
 
     // TODO (팀원 2): 전체 퀴즈 목록 조회 및 등록 폼 화면
     @GetMapping
     public String quizList(Model model) {
+
+        var quizList = adminQuizService.getQuizList();
+        model.addAttribute("quizList", quizList);
         return "admin/quiz-list";
     }
-
     // TODO (팀원 2): 신규 퀴즈 저장 후 목록으로 리다이렉트
     @PostMapping("/insert")
     public String insertQuiz(@ModelAttribute QuizDto quizDto) {
