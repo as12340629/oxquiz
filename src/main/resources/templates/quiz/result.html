@@ -1,10 +1,68 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
-    <title>Title</title>
+    <title>퀴즈 결과</title>
+    <link rel="stylesheet" th:href="@{/css/style.css}">
+    <style>
+        /* 전체 상자 (가운데 정렬) */
+        .quiz-box {
+            max-width: 500px;
+            margin: 30px auto;
+            padding: 15px;
+            background-color: #fff9ec;
+            text-align: center;
+        }
+        /* 결과를 담는 큰 네모 */
+        .result-card {
+            padding: 30px 15px;
+            background-color: white;
+            border: 2px solid #f5d58a;
+            border-bottom-width: 5px;
+            border-radius: 15px;
+            color: #3d2b1f;
+        }
+        /* 정답은 파랑, 오답은 빨강 */
+        .result-right {
+            color: #2f73e8;
+        }
+        .result-wrong {
+            color: #e74c43;
+        }
+        /* 다음 문제 버튼 */
+        .next-button {
+            display: block;
+            margin-top: 15px;
+            padding: 15px;
+            background-color: #8a16c0;
+            border-bottom: 5px solid #53077a;
+            border-radius: 12px;
+            color: white;
+            font-weight: bold;
+            text-decoration: none;
+        }
+    </style>
 </head>
 <body>
+<div th:replace="~{fragments/header :: header}"></div>
+
+<div class="quiz-box">
+
+    <div class="result-card">
+        <!-- correct가 true면 정답, false면 오답 -->
+        <h2 th:classappend="${correct ? 'result-right' : 'result-wrong'}"
+            th:text="${correct ? '정답입니다!' : '오답입니다.'}"></h2>
+
+        <!-- 문제 내용 -->
+        <p th:text="${quiz.content}"></p>
+
+        <!-- 실제 정답 (true는 O, false는 X) -->
+        <p>정답 : <strong th:text="${quiz.answer ? 'O' : 'X'}"></strong></p>
+    </div>
+
+    <a class="next-button" th:href="@{/quiz/play}">다음 문제 풀기</a>
+
+</div>
 
 </body>
 </html>
