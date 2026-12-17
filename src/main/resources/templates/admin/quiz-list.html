@@ -29,12 +29,19 @@
         <th>문제</th>
         <th>정답</th>
         <th>작성자</th>
+        <th>삭제</th>
     </tr>
     <tr th:each="quiz : ${quizList}">
         <td th:text="${quiz.id}"></td>
         <td th:text="${quiz.content}"></td>
         <td th:text="${quiz.answer}"></td>
         <td th:text="${quiz.writer}"></td>
+        <td>
+            <form th:action="@{/admin/quiz/delete}" method="post">
+                <input type="hidden" name="id" th:value="${quiz.id}">
+                <button type="submit">삭제</button>
+            </form>
+        </td>
     </tr>
 </table>
 </body>

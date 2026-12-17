@@ -50,6 +50,7 @@ public class AdminQuizController {
     // TODO (팀원 2): 퀴즈 삭제 처리 후 목록으로 리다이렉트
     @PostMapping("/delete")
     public String deleteQuiz(@RequestParam("id") Long id) {
+        adminQuizService.deleteQuiz(id);
         return "redirect:/admin/quiz";
     }
 }

@@ -24,10 +24,14 @@ public class AdminQuizService {
                 .map(QuizDto::toDto)
                 .toList();
     }
+
     // 신규 퀴즈 등록
     public void insertQuiz(QuizDto quizDto) {
         quizRepository.save(quizDto.toEntity());
     }
 
-
+    // 퀴즈 삭제
+    public void deleteQuiz(Long id) {
+        quizRepository.deleteById(id);
+    }
 }
