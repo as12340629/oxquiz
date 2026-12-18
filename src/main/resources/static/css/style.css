@@ -615,3 +615,49 @@ a {
         padding: 22px;
     }
 }
+
+/* Edge 브라우저 기본 비밀번호 표시 아이콘 숨김 (커스텀 버튼과 중복 방지) */
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+    display: none;
+}
+
+/* 커스텀 비밀번호 표시/숨김 입력 영역 */
+.password-wrapper {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+}
+
+.password-wrapper .form-control {
+    padding-right: 46px;
+}
+
+.password-toggle-btn {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 34px;
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: none;
+    border-radius: 8px;
+    color: var(--ink-muted);
+    cursor: pointer;
+    transition: background-color 0.15s, color 0.15s;
+}
+
+.password-toggle-btn:hover {
+    background-color: #ece9e0;
+    color: var(--ink);
+}
+
+.password-toggle-btn:focus-visible {
+    outline: 2px solid var(--accent-o);
+    outline-offset: 1px;
+}
