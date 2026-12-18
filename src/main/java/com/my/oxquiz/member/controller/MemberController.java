@@ -79,4 +79,40 @@ public class MemberController {
         session.invalidate();
         return "redirect:/";
     }
+
+    // 본인 비밀번호 변경 화면 (일반 회원 / 관리자 공통)
+    @GetMapping("/password")
+    public String passwordForm(HttpSession session) {
+        if (session.getAttribute("loginMember") == null) {
+            return "redirect:/member/login";
+        }
+        return "member/password";
+    }
+
+    // 본인 비밀번호 변경 처리 (일반 회원 / 관리자 공통)
+    @PostMapping("/password")
+    public String changePassword(@RequestParam("currentPassword") String currentPassword,
+                                 @RequestParam("newPassword") String newPassword,
+                                 @RequestParam("confirmPassword") String confirmPassword,
+                                 HttpSession session,
+                                 Model model,
+                                 RedirectAttributes redirectAttributes) {
+        MemberEntity loginMember = (MemberEntity) session.getAttribute("loginMember");
+        if (loginMember == null) {
+            return "redirect:/member/login";
+        }
+
+        try {
+            MemberEntity updatedMember = memberService.changeMyPassword(
+                    loginMember.getId(), currentPassword, newPassword, confirmPassword
+            );
+            // 변경된 최신 엔티티로 세션 동기화
+            session.setAttribute("loginMember", updatedMember);
+            redirectAttributes.addFlashAttribute("message", "비밀번호가 성공적으로 변경되었습니다.");
+            return "redirect:/member/my-page";
+        } catch (IllegalArgumentException e) {
+            model.addAttribute("error", e.getMessage());
+            return "member/password";
+        }
+    }
 }

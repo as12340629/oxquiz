@@ -5,55 +5,51 @@
     <title>퀴즈 풀기</title>
     <link rel="stylesheet" th:href="@{/css/style.css}">
     <style>
-        .quiz-box {
-            text-align: center;
-        }
+        .quiz-box { text-align: center; }
         .quiz-question {
             padding: 48px 20px;
-            background-color: #f9fafb;
-            border: 1px solid #e5e7eb;
-            border-radius: 10px;
-            font-size: 20px;
-            font-weight: 700;
-            color: #111827;
+            background-color: #f6f4ef;
+            border: 2px solid #141414;
+            border-radius: 12px;
+            font-size: 21px;
+            font-weight: 800;
+            color: #141414;
             margin-bottom: 20px;
         }
         .quiz-guide {
             padding: 10px 14px;
-            background-color: #eff6ff;
-            border: 1px solid #bfdbfe;
-            border-radius: 6px;
-            color: #1e40af;
+            background-color: #fef9c3;
+            border: 2px solid #141414;
+            border-radius: 10px;
+            color: #141414;
             font-size: 14px;
-            font-weight: 600;
-            margin-bottom: 16px;
+            font-weight: 700;
+            margin-bottom: 18px;
         }
-        .quiz-buttons {
-            display: flex;
-            gap: 12px;
-        }
+        .quiz-buttons { display: flex; gap: 14px; }
         .quiz-buttons button {
             flex: 1;
-            padding: 16px;
-            border: none;
-            border-radius: 8px;
-            font-size: 36px;
+            padding: 18px;
+            border: 2px solid #141414;
+            border-radius: 12px;
+            font-family: 'Space Grotesk', sans-serif;
+            font-size: 40px;
             font-weight: 700;
             color: #ffffff;
             cursor: pointer;
+            box-shadow: 4px 4px 0 #141414;
+            transition: transform 0.12s, box-shadow 0.12s;
         }
-        .quiz-buttons .btn-o {
-            background-color: #2563eb;
+        .quiz-buttons button:hover {
+            transform: translate(-2px, -2px);
+            box-shadow: 6px 6px 0 #141414;
         }
-        .quiz-buttons .btn-o:hover {
-            background-color: #1d4ed8;
+        .quiz-buttons button:active {
+            transform: translate(2px, 2px);
+            box-shadow: 2px 2px 0 #141414;
         }
-        .quiz-buttons .btn-x {
-            background-color: #dc2626;
-        }
-        .quiz-buttons .btn-x:hover {
-            background-color: #b91c1c;
-        }
+        .quiz-buttons .btn-o { background-color: #2563eb; }
+        .quiz-buttons .btn-x { background-color: #ef4444; }
     </style>
 </head>
 <body>
@@ -61,28 +57,21 @@
 
 <main class="container">
     <div class="card card-narrow quiz-box">
-
-        <!-- 큰 네모 한 개: 문제가 있으면 문제, 없으면 안내 문구 -->
         <div class="quiz-question">
             <span th:if="${message != null}" th:text="${message}"></span>
             <span th:if="${quiz != null}" th:text="${quiz.content}"></span>
         </div>
 
-        <!-- 문제가 있을 때만 버튼 보이기 -->
         <div th:if="${quiz != null}">
             <p class="quiz-guide">O 또는 X 를 눌러 보세요!</p>
 
             <form class="quiz-buttons" th:action="@{/quiz/check}" method="post">
-                <!-- 몇 번 문제인지 함께 보내기 -->
                 <input type="hidden" name="quizId" th:value="${quiz.id}">
-
                 <button type="submit" class="btn-o" name="userAnswer" value="true">O</button>
                 <button type="submit" class="btn-x" name="userAnswer" value="false">X</button>
             </form>
         </div>
-
     </div>
 </main>
-
 </body>
 </html>
