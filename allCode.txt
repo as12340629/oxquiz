@@ -1,0 +1,7 @@
+Get-ChildItem -Path src, build.gradle -Recurse -File | ForEach-Object {
+    "===== $($_.FullName) ====="
+    Get-Content $_.FullName -Encoding UTF8
+    ""
+} | Out-File -FilePath all_code.txt -Encoding UTF8
+
+위 코드를 터미널에 입력하시면 모든 코드를 txt로 변환(PowerShell)
