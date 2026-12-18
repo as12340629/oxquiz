@@ -2,7 +2,7 @@
 <html xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
-    <title>Title</title>
+    <title>퀴즈 관리</title>
     <link rel="stylesheet" th:href="@{/css/style.css}">
 </head>
 <body>
@@ -13,23 +13,39 @@
         <h2 class="page-title">퀴즈 목록</h2>
         <h3 style="font-size: 17px; margin-bottom: 14px; color: #374151;">퀴즈 등록</h3>
 
+        <!-- 등록 성공 / 입력 누락 경고 문구 -->
+        <div th:if="${message}" th:text="${message}" class="alert alert-success"></div>
+        <div th:if="${error}" th:text="${error}" class="alert alert-error"></div>
+
         <form th:action="@{/admin/quiz/insert}" method="post">
             <div class="form-group">
-                <label>문제</label>
-                <input type="text" name="content" class="form-control">
+                <label for="content">문제</label>
+                <input type="text" id="content" name="content" th:value="${quizForm.content}" class="form-control">
+                <p th:if="${errors != null and errors.containsKey('content')}"
+                   th:text="${errors['content']}"
+                   style="color: #dc2626; font-size: 13px; margin-top: 6px;"></p>
             </div>
+
             <div class="form-group">
                 <label>정답</label>
                 <div>
-                    <input type="radio" name="answer" value="true"> O
+                    <input type="radio" name="answer" value="true" th:checked="${quizForm.answer == true}"> O
                     &nbsp;&nbsp;
-                    <input type="radio" name="answer" value="false"> X
+                    <input type="radio" name="answer" value="false" th:checked="${quizForm.answer == false}"> X
                 </div>
+                <p th:if="${errors != null and errors.containsKey('answer')}"
+                   th:text="${errors['answer']}"
+                   style="color: #dc2626; font-size: 13px; margin-top: 6px;"></p>
             </div>
+
             <div class="form-group">
-                <label>작성자</label>
-                <input type="text" name="writer" class="form-control">
+                <label for="writer">작성자</label>
+                <input type="text" id="writer" name="writer" th:value="${quizForm.writer}" class="form-control">
+                <p th:if="${errors != null and errors.containsKey('writer')}"
+                   th:text="${errors['writer']}"
+                   style="color: #dc2626; font-size: 13px; margin-top: 6px;"></p>
             </div>
+
             <button type="submit" class="btn btn-primary">등록</button>
         </form>
     </div>
