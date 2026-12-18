@@ -11,10 +11,15 @@
 
 <main class="container">
     <div class="card">
-        <h2 class="page-title">회원 관리 목록</h2>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+            <h2 class="page-title" style="margin-bottom: 0;">회원 관리 목록</h2>
+            <!-- 관리자 본인 비밀번호 변경 바로가기 -->
+            <a th:href="@{/member/password}" class="btn btn-primary btn-sm">내 비밀번호 변경</a>
+        </div>
 
-        <!-- 승인 완료 후 리다이렉트 시 표시되는 안내 문구 -->
+        <!-- 처리 결과 안내 문구 -->
         <div th:if="${message}" th:text="${message}" class="alert alert-success"></div>
+        <div th:if="${error}" th:text="${error}" class="alert alert-error"></div>
 
         <table class="data-table">
             <thead>
@@ -52,14 +57,36 @@
                     2026-12-17
                 </td>
 
-                <!-- 승인 버튼: PENDING 상태일 때만 출력 -->
+                <!-- 관리 버튼 영역: 승인 / 비밀번호 변경 / 삭제 -->
                 <td>
-                    <form th:if="${member.status.name() == 'PENDING'}"
-                          th:action="@{/admin/member/{id}/approve(id=${member.id})}"
-                          method="post">
-                        <button type="submit" class="btn btn-success">승인</button>
-                    </form>
-                    <span th:if="${member.status.name() == 'APPROVED'}" style="color: #9ca3af;">완료</span>
+                    <div class="action-buttons">
+                        <!-- 승인 버튼: PENDING 상태일 때만 출력 -->
+                        <form th:if="${member.status.name() == 'PENDING'}"
+                              th:action="@{/admin/member/{id}/approve(id=${member.id})}"
+                              method="post"
+                              class="inline-form">
+                            <button type="submit" class="btn btn-success btn-sm">승인</button>
+                        </form>
+
+                        <!-- 본인(관리자) 행이면 본인 비밀번호 변경 페이지로 이동 -->
+                        <a th:if="${session.loginMember.id == member.id}"
+                           th:href="@{/member/password}"
+                           class="btn btn-primary btn-sm">비번 변경</a>
+
+                        <!-- 타 회원 행이면 관리자용 비밀번호 변경 화면으로 이동 -->
+                        <a th:if="${session.loginMember.id != member.id}"
+                           th:href="@{/admin/member/{id}/password(id=${member.id})}"
+                           class="btn btn-secondary btn-sm">비번 변경</a>
+
+                        <!-- 삭제 버튼: 본인 및 ADMIN 계정 제외 -->
+                        <form th:if="${session.loginMember.id != member.id and member.role.name() != 'ADMIN'}"
+                              th:action="@{/admin/member/{id}/delete(id=${member.id})}"
+                              method="post"
+                              class="inline-form"
+                              onsubmit="return confirm('정말 이 회원을 삭제하시겠습니까?');">
+                            <button type="submit" class="btn btn-danger btn-sm">삭제</button>
+                        </form>
+                    </div>
                 </td>
             </tr>
             </tbody>

@@ -5,31 +5,26 @@
     <title>퀴즈 결과</title>
     <link rel="stylesheet" th:href="@{/css/style.css}">
     <style>
-        .quiz-box {
-            text-align: center;
-        }
+        .quiz-box { text-align: center; }
         .result-card {
-            padding: 28px 20px;
-            background-color: #f9fafb;
-            border: 1px solid #e5e7eb;
-            border-radius: 10px;
+            padding: 32px 20px;
+            background-color: #f6f4ef;
+            border: 2px solid #141414;
+            border-radius: 12px;
             margin-bottom: 20px;
         }
         .result-card h2 {
-            font-size: 24px;
+            font-size: 26px;
+            font-weight: 800;
             margin-bottom: 14px;
         }
         .result-card p {
             font-size: 16px;
-            color: #374151;
+            color: #3f3f46;
             margin-bottom: 8px;
         }
-        .result-right {
-            color: #2563eb;
-        }
-        .result-wrong {
-            color: #dc2626;
-        }
+        .result-right { color: #2563eb; }
+        .result-wrong { color: #ef4444; }
     </style>
 </head>
 <body>
@@ -37,23 +32,15 @@
 
 <main class="container">
     <div class="card card-narrow quiz-box">
-
         <div class="result-card">
-            <!-- correct가 true면 정답, false면 오답 -->
             <h2 th:classappend="${correct ? 'result-right' : 'result-wrong'}"
                 th:text="${correct ? '정답입니다!' : '오답입니다.'}"></h2>
-
-            <!-- 문제 내용 -->
             <p th:text="${quiz.content}"></p>
-
-            <!-- 실제 정답 (true는 O, false는 X) -->
             <p>정답 : <strong th:text="${quiz.answer ? 'O' : 'X'}"></strong></p>
         </div>
 
         <a class="btn btn-primary btn-full" th:href="@{/quiz/play}">다음 문제 풀기</a>
-
     </div>
 </main>
-
 </body>
 </html>

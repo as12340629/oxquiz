@@ -12,11 +12,18 @@
     <div class="card card-narrow">
         <h2 class="page-title">마이페이지</h2>
 
+        <!-- 비밀번호 변경 완료 등 안내 문구 -->
+        <div th:if="${message}" th:text="${message}" class="alert alert-success"></div>
+
         <!-- 승인 대기 상태일 때만 출력 -->
         <p th:if="${member.status.name() == 'PENDING'}" class="badge badge-pending" style="margin-bottom: 16px;">승인 대기 중</p>
 
         <table class="data-table">
             <tbody>
+            <tr>
+                <th>아이디</th>
+                <td th:text="${member.loginId}"></td>
+            </tr>
             <tr>
                 <th>맞힌 문제</th>
                 <td th:text="${member.answerTrue}"></td>
@@ -33,10 +40,15 @@
             </tbody>
         </table>
 
-        <!-- 승인된 회원에게만 퀴즈 링크 출력 -->
-        <p th:if="${member.status.name() == 'APPROVED'}" class="btn-group">
-            <a th:href="@{/quiz/play}" class="btn btn-primary btn-full">퀴즈 풀러 가기</a>
-        </p>
+        <div class="btn-group" style="flex-direction: column;">
+            <!-- 승인된 회원에게만 퀴즈 링크 출력 -->
+            <a th:if="${member.status.name() == 'APPROVED'}"
+               th:href="@{/quiz/play}"
+               class="btn btn-primary btn-full">퀴즈 풀러 가기</a>
+
+            <!-- 일반 회원 / 관리자 본인 비밀번호 변경 -->
+            <a th:href="@{/member/password}" class="btn btn-secondary btn-full">비밀번호 변경</a>
+        </div>
 
         <div class="form-footer">
             <a th:href="@{/}">메인으로</a>

@@ -5,3 +5,8 @@ Get-ChildItem -Path src, build.gradle -Recurse -File | ForEach-Object {
 } | Out-File -FilePath all_code.txt -Encoding UTF8
 
 위 코드를 터미널에 입력하시면 모든 코드를 txt로 변환(PowerShell)
+
+항상 위 코드를 입력하기전에 all_code.txt 파일을 삭제후 입력하세요
+
+CREATE DATABASE oxquiz2;
+데이터 베이스 생성

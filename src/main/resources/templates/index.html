@@ -2,7 +2,8 @@
 <html xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
-    <title>OX 퀴즈 메인</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OX QUIZ</title>
     <link rel="stylesheet" th:href="@{/css/style.css}">
 </head>
 <body>
@@ -10,31 +11,170 @@
 <div th:replace="~{fragments/header :: header}"></div>
 
 <main class="container">
-    <div class="card">
-        <h1 class="page-title">OX 퀴즈 애플리케이션</h1>
-        <p>관리자 승인을 받은 회원이라면 누구나 랜덤 OX 퀴즈에 도전하고 정답률을 기록할 수 있습니다.</p>
-
-        <!-- 비로그인 상태 -->
-        <div th:if="${session.loginMember == null}" class="btn-group">
-            <a th:href="@{/member/login}" class="btn btn-primary">로그인하기</a>
-            <a th:href="@{/member/signup}" class="btn btn-secondary">회원가입</a>
-        </div>
-
-        <!-- 로그인 상태 -->
-        <div th:if="${session.loginMember != null}" style="margin-top: 20px;">
-            <p>
-                현재 로그인 계정:
-                <strong th:text="${session.loginMember.loginId}"></strong>
-                (권한: <span th:text="${session.loginMember.role}"></span> /
-                상태: <span th:text="${session.loginMember.status}"></span>)
-            </p>
-
-            <div class="btn-group">
-                <a th:href="@{/quiz/play}" class="btn btn-primary">퀴즈 풀기 시작</a>
-                <a th:href="@{/member/my-page}" class="btn btn-secondary">내 정보 확인</a>
+    <!-- 1. 히어로 영역: 마우스 시선 추적 캐릭터 + 타이틀 -->
+    <section class="hero-section">
+        <div class="mascot-stage">
+            <div id="mascot-speech"
+                 class="mascot-speech"
+                 th:attr="data-default-text=${session.loginMember == null ? '마우스를 움직여 보세요! 로그인 후 퀴즈에 도전할 수 있어요.' : session.loginMember.loginId + '님, 오늘 몇 문제나 맞힐 수 있을까요?'}"
+                 th:text="${session.loginMember == null ? '마우스를 움직여 보세요! 로그인 후 퀴즈에 도전할 수 있어요.' : session.loginMember.loginId + '님, 오늘 몇 문제나 맞힐 수 있을까요?'}">
+                마우스를 움직여 보세요!
             </div>
+
+            <!-- 인라인 SVG 마스코트 (마우스 추적 눈동자) -->
+            <svg id="ox-mascot" class="mascot-svg" viewBox="0 0 220 180" xmlns="http://www.w3.org/2000/svg"
+                 role="img" aria-label="마우스를 따라 눈이 움직이는 OX 퀴즈 캐릭터">
+                <!-- 왼쪽 O 귀 배지 -->
+                <circle cx="42" cy="46" r="22" fill="#2563eb" stroke="#141414" stroke-width="4"/>
+                <circle cx="42" cy="46" r="9" fill="none" stroke="#ffffff" stroke-width="4"/>
+
+                <!-- 오른쪽 X 귀 배지 -->
+                <circle cx="178" cy="46" r="22" fill="#ef4444" stroke="#141414" stroke-width="4"/>
+                <path d="M170 38 L186 54 M186 38 L170 54" stroke="#ffffff" stroke-width="4" stroke-linecap="round"/>
+
+                <!-- 캐릭터 몸통 -->
+                <rect x="34" y="34" width="152" height="130" rx="54" fill="#facc15" stroke="#141414" stroke-width="4.5"/>
+
+                <!-- 미세 시차 이동 얼굴 그룹 -->
+                <g class="mascot-face">
+                    <!-- 볼 터치 -->
+                    <ellipse cx="62" cy="116" rx="10" ry="6" fill="#fb7185" opacity="0.55"/>
+                    <ellipse cx="158" cy="116" rx="10" ry="6" fill="#fb7185" opacity="0.55"/>
+
+                    <!-- 왼쪽 눈 -->
+                    <g class="eye-lid-group">
+                        <g class="eye-socket">
+                            <circle cx="84" cy="92" r="22" fill="#ffffff" stroke="#141414" stroke-width="4"/>
+                            <g class="pupil-group">
+                                <circle cx="84" cy="92" r="10" fill="#141414"/>
+                                <circle cx="88" cy="88" r="3.2" fill="#ffffff"/>
+                            </g>
+                        </g>
+                    </g>
+
+                    <!-- 오른쪽 눈 -->
+                    <g class="eye-lid-group">
+                        <g class="eye-socket">
+                            <circle cx="136" cy="92" r="22" fill="#ffffff" stroke="#141414" stroke-width="4"/>
+                            <g class="pupil-group">
+                                <circle cx="136" cy="92" r="10" fill="#141414"/>
+                                <circle cx="140" cy="88" r="3.2" fill="#ffffff"/>
+                            </g>
+                        </g>
+                    </g>
+
+                    <!-- 미소 입 -->
+                    <path d="M98 124 Q110 137 122 124" fill="none" stroke="#141414" stroke-width="4" stroke-linecap="round"/>
+                </g>
+            </svg>
         </div>
-    </div>
+
+        <span class="hero-badge">Interactive OX Quiz Platform</span>
+        <h1 class="hero-title">
+            단 두 가지 선택, <span class="highlight-o">O</span> 아니면 <span class="highlight-x">X</span>
+        </h1>
+        <p class="hero-subtitle">
+            관리자 승인을 받은 회원이라면 누구나 랜덤 OX 퀴즈에 도전하고 실시간 정답률을 기록할 수 있습니다.
+        </p>
+
+        <!-- 로그인 상태 요약 배지 -->
+        <div th:if="${session.loginMember != null}" class="session-pill">
+            <strong th:text="${session.loginMember.loginId}"></strong>
+            <span class="badge badge-admin" th:if="${session.loginMember.role.name() == 'ADMIN'}">ADMIN</span>
+            <span class="badge badge-user" th:if="${session.loginMember.role.name() == 'USER'}">USER</span>
+            <span class="badge badge-approved" th:if="${session.loginMember.status.name() == 'APPROVED'}">승인 완료</span>
+            <span class="badge badge-pending" th:if="${session.loginMember.status.name() == 'PENDING'}">승인 대기</span>
+        </div>
+    </section>
+
+    <!-- 2. iLovePDF 스타일 기능 카드 그리드 -->
+    <!-- A. 비로그인 상태 카드 -->
+    <section th:if="${session.loginMember == null}" class="tool-grid">
+        <a th:href="@{/member/login}" class="tool-card" data-mascot-tip="이미 계정이 있다면 바로 로그인하세요!">
+            <div>
+                <div class="tool-icon tool-icon-blue">IN</div>
+                <h3>로그인</h3>
+                <p>기존 계정으로 접속해 퀴즈 플레이와 누적 정답률을 확인합니다.</p>
+            </div>
+            <span class="tool-arrow">로그인하기 &rarr;</span>
+        </a>
+
+        <a th:href="@{/member/signup}" class="tool-card" data-mascot-tip="새 계정을 만들고 관리자 승인을 요청해 보세요!">
+            <div>
+                <div class="tool-icon tool-icon-yellow">UP</div>
+                <h3>회원가입</h3>
+                <p>아이디와 비밀번호만으로 간편하게 가입하고 승인을 요청합니다.</p>
+            </div>
+            <span class="tool-arrow">가입 시작하기 &rarr;</span>
+        </a>
+    </section>
+
+    <!-- B. 로그인 상태 카드 -->
+    <section th:if="${session.loginMember != null}" class="tool-grid">
+        <!-- 퀴즈 풀기 -->
+        <a th:href="@{/quiz/play}" class="tool-card"
+           th:attr="data-mascot-tip=${session.loginMember.status.name() == 'APPROVED' ? '랜덤 OX 문제가 기다리고 있어요!' : '승인 대기 중에는 마이페이지로 안내됩니다.'}">
+            <div>
+                <div class="tool-icon tool-icon-blue">OX</div>
+                <h3>퀴즈 풀기</h3>
+                <p th:if="${session.loginMember.status.name() == 'APPROVED'}">
+                    무작위로 출제되는 OX 퀴즈를 풀고 맞힌 문제와 오답 기록을 쌓아보세요.
+                </p>
+                <p th:if="${session.loginMember.status.name() == 'PENDING'}">
+                    현재 승인 대기 상태입니다. 관리자 승인 완료 후 즉시 플레이할 수 있습니다.
+                </p>
+            </div>
+            <span class="tool-arrow">도전하기 &rarr;</span>
+        </a>
+
+        <!-- 마이페이지 -->
+        <a th:href="@{/member/my-page}" class="tool-card" data-mascot-tip="지금까지 맞힌 문제 수와 정답률을 확인해요!">
+            <div>
+                <div class="tool-icon tool-icon-green">MY</div>
+                <h3>마이페이지</h3>
+                <p>내 승인 상태, 맞힌 문제, 틀린 문제, 실시간 정답률을 한눈에 조회합니다.</p>
+            </div>
+            <span class="tool-arrow">성적 확인 &rarr;</span>
+        </a>
+
+        <!-- 비밀번호 변경 -->
+        <a th:href="@{/member/password}" class="tool-card" data-mascot-tip="주기적인 비밀번호 변경으로 계정을 보호하세요!">
+            <div>
+                <div class="tool-icon tool-icon-purple">PW</div>
+                <h3>비밀번호 변경</h3>
+                <p>현재 비밀번호를 확인한 뒤 새로운 비밀번호로 안전하게 변경합니다.</p>
+            </div>
+            <span class="tool-arrow">보안 설정 &rarr;</span>
+        </a>
+
+        <!-- 관리자 전용: 퀴즈 관리 -->
+        <a th:if="${session.loginMember.role.name() == 'ADMIN'}"
+           th:href="@{/admin/quiz}"
+           class="tool-card"
+           data-mascot-tip="관리자 모드: 새 퀴즈를 등록하거나 수정·삭제할 수 있어요.">
+            <div>
+                <div class="tool-icon tool-icon-yellow">QZ</div>
+                <h3>퀴즈 관리</h3>
+                <p>전체 OX 퀴즈 목록을 조회하고 신규 문제 등록, 수정, 삭제를 관리합니다.</p>
+            </div>
+            <span class="tool-arrow">퀴즈 관리 &rarr;</span>
+        </a>
+
+        <!-- 관리자 전용: 회원 관리 -->
+        <a th:if="${session.loginMember.role.name() == 'ADMIN'}"
+           th:href="@{/admin/member}"
+           class="tool-card"
+           data-mascot-tip="관리자 모드: 가입 대기 회원 승인 및 계정 관리를 처리해요.">
+            <div>
+                <div class="tool-icon tool-icon-red">AD</div>
+                <h3>회원 관리</h3>
+                <p>신규 가입 회원을 승인하고, 회원 비밀번호 재설정 및 삭제를 처리합니다.</p>
+            </div>
+            <span class="tool-arrow">회원 관리 &rarr;</span>
+        </a>
+    </section>
 </main>
+
+<script th:src="@{/js/mascot.js}"></script>
 </body>
 </html>
