@@ -8,6 +8,8 @@ import com.my.oxquiz.quiz.repository.QuizRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Set;
+
 @Service
 public class QuizPlayService {
     private final QuizRepository quizRepository;
@@ -18,10 +20,16 @@ public class QuizPlayService {
         this.memberRepository = memberRepository;
     }
 
-    // 랜덤 퀴즈 1개 가져오기
-    public QuizDto findRandomQuiz() {
-        QuizEntity quiz = quizRepository.findRandomQuiz().orElse(null);
-        // 등록된 퀴즈가 없으면 null
+    // 이미 푼 퀴즈를 제외하고 랜덤 퀴즈 1개 가져오기
+    public QuizDto findRandomQuiz(Set<Long> solvedQuizIds) {
+        QuizEntity quiz;
+        if (solvedQuizIds == null || solvedQuizIds.isEmpty()) {
+            quiz = quizRepository.findRandomQuiz().orElse(null);
+        } else {
+            quiz = quizRepository.findRandomQuizExcludingIds(solvedQuizIds).orElse(null);
+        }
+
+        // 등록된 퀴즈가 없거나 남은 퀴즈가 없으면 null
         if (quiz == null) return null;
         return QuizDto.toDto(quiz);
     }
