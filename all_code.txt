@@ -1,0 +1,2985 @@
+﻿===== D:\spring-work\oxquiz\src\main\java\com\my\oxquiz\OxquizApplication.java =====
+package com.my.oxquiz;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.data.jpa.repository.config.EnableJpaAuditing;
+
+@EnableJpaAuditing
+@SpringBootApplication
+public class OxquizApplication {
+
+	public static void main(String[] args) {
+		SpringApplication.run(OxquizApplication.class, args);
+	}
+
+}
+
+===== D:\spring-work\oxquiz\src\main\java\com\my\oxquiz\common\config\PasswordConfig.java =====
+package com.my.oxquiz.common.config;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+@Configuration
+public class PasswordConfig {
+
+    @Bean
+    public PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder();
+    }
+}
+
+===== D:\spring-work\oxquiz\src\main\java\com\my\oxquiz\common\config\WebMvcConfig.java =====
+package com.my.oxquiz.common.config;
+
+import com.my.oxquiz.common.interceptor.AdminCheckInterceptor;
+import com.my.oxquiz.common.interceptor.ApprovedCheckInterceptor;
+import com.my.oxquiz.common.interceptor.LoginCheckInterceptor;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+@Configuration
+public class WebMvcConfig implements WebMvcConfigurer {
+
+    @Override
+    public void addInterceptors(InterceptorRegistry registry) {
+        // 1순위: 로그인 여부 체크 (메인, 로그인, 회원가입, 정적 리소스 제외 전체 적용)
+        registry.addInterceptor(new LoginCheckInterceptor())
+                .order(1)
+                .addPathPatterns("/**")
+                .excludePathPatterns(
+                        "/",
+                        "/member/login",
+                        "/member/signup",
+                        "/css/**",
+                        "/js/**",
+                        "/images/**",
+                        "/error"
+                );
+
+        // 2순위: 관리자 권한 체크 (/admin/** 경로는 ADMIN만 접근 가능)
+        registry.addInterceptor(new AdminCheckInterceptor())
+                .order(2)
+                .addPathPatterns("/admin/**");
+
+        // 3순위: 승인 회원 체크 (/quiz/** 경로는 APPROVED 상태만 접근 가능)
+        registry.addInterceptor(new ApprovedCheckInterceptor())
+                .order(3)
+                .addPathPatterns("/quiz/**");
+    }
+    // 노션 문서의 URL 표에는 관리자 퀴즈 CRUD가 /quiz로,
+    // 사용자 퀴즈 플레이가 /quiz/play, /quiz/check로 되어 있어
+    //AdminCheckInterceptor와 ApprovedCheckInterceptor의 경로가 겹칠 위험
+
+}
+
+===== D:\spring-work\oxquiz\src\main\java\com\my\oxquiz\common\controller\IndexController.java =====
+package com.my.oxquiz.common.controller;
+
+import org.springframework.stereotype.Controller;
+import org.springframework.web.bind.annotation.GetMapping;
+
+@Controller
+public class IndexController {
+
+    @GetMapping("/")
+    public String index() {
+        return "index";
+    }
+}
+
+===== D:\spring-work\oxquiz\src\main\java\com\my\oxquiz\common\entity\BaseEntity.java =====
+package com.my.oxquiz.common.entity;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.EntityListeners;
+import jakarta.persistence.MappedSuperclass;
+import lombok.Getter;
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.annotation.LastModifiedDate;
+import org.springframework.data.jpa.domain.support.AuditingEntityListener;
+
+import java.time.LocalDateTime;
+
+@Getter
+@MappedSuperclass // 테이블로 생성되지 않고, 상속받는 자식 엔티티에 컬럼만 물려줌
+@EntityListeners(AuditingEntityListener.class) // 생성/수정 시간 자동 감지
+public abstract class BaseEntity {
+
+    @CreatedDate
+    @Column(updatable = false) // 수정 시 생성일은 변경되지 않도록 고정
+    private LocalDateTime createdAt;
+
+    @LastModifiedDate
+    private LocalDateTime updatedAt;
+}
+
+===== D:\spring-work\oxquiz\src\main\java\com\my\oxquiz\common\init\DataInitializer.java =====
+package com.my.oxquiz.common.init;
+
+import com.my.oxquiz.member.entity.MemberEntity;
+import com.my.oxquiz.member.entity.MemberStatus;
+import com.my.oxquiz.member.entity.RoleType;
+import com.my.oxquiz.member.repository.MemberRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.boot.CommandLineRunner;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Component;
+
+@Component
+@RequiredArgsConstructor
+public class DataInitializer implements CommandLineRunner {
+
+    private final MemberRepository memberRepository;
+    private final PasswordEncoder passwordEncoder;
+
+    @Override
+    public void run(String... args) {
+        // root 계정이 DB에 없을 때만 최초 1회 삽입 (재기동 시 UNIQUE 제약조건 오류 방지)
+        if (!memberRepository.existsByLoginId("admin")) {
+            MemberEntity admin = new MemberEntity();
+            admin.setLoginId("admin");
+            admin.setPassword(passwordEncoder.encode("1111"));
+            admin.setRole(RoleType.ADMIN);
+            admin.setStatus(MemberStatus.APPROVED); // 관리자도 퀴즈 플레이가 가능하도록 APPROVED 설정
+            admin.setAnswerTrue(0);
+            admin.setAnswerFalse(0);
+
+            memberRepository.save(admin);
+        }
+    }
+}
+
+===== D:\spring-work\oxquiz\src\main\java\com\my\oxquiz\common\interceptor\AdminCheckInterceptor.java =====
+package com.my.oxquiz.common.interceptor;
+
+import com.my.oxquiz.member.entity.MemberEntity;
+import com.my.oxquiz.member.entity.RoleType;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
+import org.springframework.web.servlet.HandlerInterceptor;
+
+public class AdminCheckInterceptor implements HandlerInterceptor {
+
+    @Override
+    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
+        HttpSession session = request.getSession(false);
+
+        if (session == null || session.getAttribute("loginMember") == null) {
+            response.sendRedirect("/member/login");
+            return false;
+        }
+
+        MemberEntity loginMember = (MemberEntity) session.getAttribute("loginMember");
+
+        // ROLE이 ADMIN이 아니면 메인 페이지로 리다이렉트
+        if (loginMember.getRole() != RoleType.ADMIN) {
+            response.sendRedirect("/");
+            return false;
+        }
+
+        return true;
+    }
+}
+
+===== D:\spring-work\oxquiz\src\main\java\com\my\oxquiz\common\interceptor\ApprovedCheckInterceptor.java =====
+package com.my.oxquiz.common.interceptor;
+
+import com.my.oxquiz.member.entity.MemberEntity;
+import com.my.oxquiz.member.entity.MemberStatus;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
+import org.springframework.web.servlet.HandlerInterceptor;
+
+public class ApprovedCheckInterceptor implements HandlerInterceptor {
+
+    @Override
+    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
+        HttpSession session = request.getSession(false);
+
+        if (session == null || session.getAttribute("loginMember") == null) {
+            response.sendRedirect("/member/login");
+            return false;
+        }
+
+        MemberEntity loginMember = (MemberEntity) session.getAttribute("loginMember");
+
+        // PENDING(미승인) 상태인 경우 퀴즈 플레이 차단 후 마이페이지로 이동
+        if (loginMember.getStatus() != MemberStatus.APPROVED) {
+            response.sendRedirect("/member/my-page");
+            return false;
+        }
+
+        return true;
+    }
+}
+
+===== D:\spring-work\oxquiz\src\main\java\com\my\oxquiz\common\interceptor\LoginCheckInterceptor.java =====
+package com.my.oxquiz.common.interceptor;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
+import org.springframework.web.servlet.HandlerInterceptor;
+
+public class LoginCheckInterceptor implements HandlerInterceptor {
+
+    @Override
+    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
+        // 기존 세션이 존재할 때만 조회 (불필요한 세션 생성 방지)
+        HttpSession session = request.getSession(false);
+
+        if (session == null || session.getAttribute("loginMember") == null) {
+            response.sendRedirect("/member/login");
+            return false;
+        }
+
+        return true;
+    }
+}
+
+===== D:\spring-work\oxquiz\src\main\java\com\my\oxquiz\member\controller\AdminMemberController.java =====
+package com.my.oxquiz.member.controller;
+
+import com.my.oxquiz.member.dto.MemberDto;
+import com.my.oxquiz.member.entity.MemberEntity;
+import com.my.oxquiz.member.service.AdminMemberService;
+import jakarta.servlet.http.HttpSession;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+import java.util.List;
+
+@Controller
+@RequestMapping("/admin/member")
+@RequiredArgsConstructor
+public class AdminMemberController {
+
+    private final AdminMemberService adminMemberService;
+
+    // 1. 전체 회원 목록 화면 조회
+    @GetMapping
+    public String memberList(Model model) {
+        List<MemberDto> memberList = adminMemberService.findAllMembers();
+        model.addAttribute("memberList", memberList);
+        return "admin/member-list";
+    }
+
+    // 2. 회원 승인 처리 (PENDING -> APPROVED)
+    @PostMapping("/{id}/approve")
+    public String approveMember(@PathVariable("id") Long id,
+                                RedirectAttributes redirectAttributes) {
+        try {
+            adminMemberService.approveMember(id);
+            redirectAttributes.addFlashAttribute("message", "회원 승인이 완료되었습니다.");
+        } catch (IllegalArgumentException e) {
+            redirectAttributes.addFlashAttribute("error", e.getMessage());
+        }
+        return "redirect:/admin/member";
+    }
+
+    // 3. 회원 비밀번호 변경 화면 이동
+    @GetMapping("/{id}/password")
+    public String editPasswordForm(@PathVariable("id") Long id,
+                                   HttpSession session,
+                                   Model model,
+                                   RedirectAttributes redirectAttributes) {
+        MemberEntity loginMember = (MemberEntity) session.getAttribute("loginMember");
+        // 관리자 본인 계정이라면 현재 비밀번호 검증이 포함된 본인 변경 화면으로 이동
+        if (loginMember != null && loginMember.getId().equals(id)) {
+            return "redirect:/member/password";
+        }
+
+        try {
+            MemberDto member = adminMemberService.findMemberById(id);
+            model.addAttribute("member", member);
+            return "admin/member-password";
+        } catch (IllegalArgumentException e) {
+            redirectAttributes.addFlashAttribute("error", e.getMessage());
+            return "redirect:/admin/member";
+        }
+    }
+
+    // 4. 회원 비밀번호 변경 처리
+    @PostMapping("/{id}/password")
+    public String updateMemberPassword(@PathVariable("id") Long id,
+                                       @RequestParam("newPassword") String newPassword,
+                                       @RequestParam("confirmPassword") String confirmPassword,
+                                       Model model,
+                                       RedirectAttributes redirectAttributes) {
+        try {
+            adminMemberService.updateMemberPassword(id, newPassword, confirmPassword);
+            redirectAttributes.addFlashAttribute("message", "회원의 비밀번호가 변경되었습니다.");
+            return "redirect:/admin/member";
+        } catch (IllegalArgumentException e) {
+            try {
+                model.addAttribute("member", adminMemberService.findMemberById(id));
+                model.addAttribute("error", e.getMessage());
+                return "admin/member-password";
+            } catch (IllegalArgumentException notFound) {
+                redirectAttributes.addFlashAttribute("error", notFound.getMessage());
+                return "redirect:/admin/member";
+            }
+        }
+    }
+
+    // 5. 회원 삭제 처리
+    @PostMapping("/{id}/delete")
+    public String deleteMember(@PathVariable("id") Long id,
+                               HttpSession session,
+                               RedirectAttributes redirectAttributes) {
+        MemberEntity loginMember = (MemberEntity) session.getAttribute("loginMember");
+
+        try {
+            adminMemberService.deleteMember(id, loginMember.getId());
+            redirectAttributes.addFlashAttribute("message", "회원이 삭제되었습니다.");
+        } catch (IllegalArgumentException e) {
+            redirectAttributes.addFlashAttribute("error", e.getMessage());
+        }
+        return "redirect:/admin/member";
+    }
+}
+
+===== D:\spring-work\oxquiz\src\main\java\com\my\oxquiz\member\controller\MemberController.java =====
+package com.my.oxquiz.member.controller;
+
+import com.my.oxquiz.member.dto.MemberDto;
+import com.my.oxquiz.member.entity.MemberEntity;
+import com.my.oxquiz.member.entity.RoleType;
+import com.my.oxquiz.member.service.MemberService;
+import jakarta.servlet.http.HttpSession;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+@Controller
+@RequestMapping("/member")
+@RequiredArgsConstructor
+public class MemberController {
+
+    private final MemberService memberService;
+
+    // 회원가입 화면
+    @GetMapping("/signup")
+    public String signupForm() {
+        return "member/signup";
+    }
+
+    // 회원가입 처리
+    @PostMapping("/signup")
+    public String signup(@ModelAttribute MemberDto memberDto,
+                         Model model,
+                         RedirectAttributes redirectAttributes) {
+        try {
+            memberService.signup(memberDto);
+            redirectAttributes.addFlashAttribute("message", "회원가입이 완료되었습니다. 로그인해주세요.");
+            return "redirect:/member/login";
+        } catch (IllegalArgumentException e) {
+            model.addAttribute("error", e.getMessage());
+            return "member/signup";
+        }
+    }
+
+    // 로그인 화면
+    @GetMapping("/login")
+    public String loginForm() {
+        return "member/login";
+    }
+
+    // 로그인 처리
+    @PostMapping("/login")
+    public String login(@RequestParam("loginId") String loginId,
+                        @RequestParam("password") String password,
+                        HttpSession session,
+                        Model model) {
+        try {
+            MemberEntity loginMember = memberService.login(loginId, password);
+
+            // 세션 키 규칙: "loginMember"로 MemberEntity 전체 저장
+            session.setAttribute("loginMember", loginMember);
+
+            // 권한별 이동 경로 분기 (ADMIN -> 퀴즈 관리, USER -> 마이페이지)
+            if (loginMember.getRole() == RoleType.ADMIN) {
+                return "redirect:/admin/quiz";
+            }
+            return "redirect:/member/my-page";
+
+        } catch (IllegalArgumentException e) {
+            model.addAttribute("error", e.getMessage());
+            return "member/login";
+        }
+    }
+
+    // 로그아웃 처리
+    @PostMapping("/logout")
+    public String logout(HttpSession session) {
+        session.invalidate();
+        return "redirect:/";
+    }
+
+    // 본인 비밀번호 변경 화면 (일반 회원 / 관리자 공통)
+    @GetMapping("/password")
+    public String passwordForm(HttpSession session) {
+        if (session.getAttribute("loginMember") == null) {
+            return "redirect:/member/login";
+        }
+        return "member/password";
+    }
+
+    // 본인 비밀번호 변경 처리 (일반 회원 / 관리자 공통)
+    @PostMapping("/password")
+    public String changePassword(@RequestParam("currentPassword") String currentPassword,
+                                 @RequestParam("newPassword") String newPassword,
+                                 @RequestParam("confirmPassword") String confirmPassword,
+                                 HttpSession session,
+                                 Model model,
+                                 RedirectAttributes redirectAttributes) {
+        MemberEntity loginMember = (MemberEntity) session.getAttribute("loginMember");
+        if (loginMember == null) {
+            return "redirect:/member/login";
+        }
+
+        try {
+            MemberEntity updatedMember = memberService.changeMyPassword(
+                    loginMember.getId(), currentPassword, newPassword, confirmPassword
+            );
+            // 변경된 최신 엔티티로 세션 동기화
+            session.setAttribute("loginMember", updatedMember);
+            redirectAttributes.addFlashAttribute("message", "비밀번호가 성공적으로 변경되었습니다.");
+            return "redirect:/member/my-page";
+        } catch (IllegalArgumentException e) {
+            model.addAttribute("error", e.getMessage());
+            return "member/password";
+        }
+    }
+}
+
+===== D:\spring-work\oxquiz\src\main\java\com\my\oxquiz\member\controller\MyPageController.java =====
+package com.my.oxquiz.member.controller;
+
+import com.my.oxquiz.member.dto.MemberDto;
+import com.my.oxquiz.member.entity.MemberEntity;
+import com.my.oxquiz.member.repository.MemberRepository;
+import jakarta.servlet.http.HttpSession;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+
+@Controller
+@RequiredArgsConstructor
+public class MyPageController {
+
+    private final MemberRepository memberRepository;
+
+    @GetMapping("/member/my-page")
+    public String myPage(HttpSession session, Model model) {
+        // 1. 세션에서 로그인한 회원 정보 꺼내기
+        MemberEntity loginMember = (MemberEntity) session.getAttribute("loginMember");
+        if (loginMember == null) return "redirect:/member/login";
+
+        // 2. id로 DB에서 최신 회원 정보 다시 조회 (관리자에 의해 삭제된 계정이면 세션 무효화)
+        MemberEntity member = memberRepository.findById(loginMember.getId()).orElse(null);
+        if (member == null) {
+            session.invalidate();
+            return "redirect:/member/login";
+        }
+
+        // 3. 세션 갱신
+        session.setAttribute("loginMember", member);
+
+        // 4. 정답률 계산 (푼 문제가 없으면 0)
+        double correctRate = 0;
+        int total = member.getAnswerTrue() + member.getAnswerFalse();
+        if (total > 0) {
+            correctRate = member.getAnswerTrue() * 100.0 / total;
+        }
+
+        // 5. DTO로 변환해서 화면에 보내기
+        model.addAttribute("member", MemberDto.toDto(member));
+        model.addAttribute("correctRate", correctRate);
+
+        return "member/my-page";
+    }
+}
+
+===== D:\spring-work\oxquiz\src\main\java\com\my\oxquiz\member\dto\MemberDto.java =====
+package com.my.oxquiz.member.dto;
+
+import com.my.oxquiz.member.entity.MemberEntity;
+import com.my.oxquiz.member.entity.MemberStatus;
+import com.my.oxquiz.member.entity.RoleType;
+import lombok.Data;
+
+import java.time.LocalDateTime;
+
+@Data
+public class MemberDto {
+
+    private Long id;
+    private String loginId;
+    private String password;
+    private RoleType role;
+    private MemberStatus status;
+    private Integer answerTrue;
+    private Integer answerFalse;
+    private LocalDateTime createdAt;
+    private LocalDateTime updatedAt;
+
+    // Entity -> DTO 변환 (프로젝트 규칙: 메서드명 toDto 통일)
+    public static MemberDto toDto(MemberEntity entity) {
+        MemberDto dto = new MemberDto();
+        dto.setId(entity.getId());
+        dto.setLoginId(entity.getLoginId());
+        dto.setRole(entity.getRole());
+        dto.setStatus(entity.getStatus());
+        dto.setAnswerTrue(entity.getAnswerTrue());
+        dto.setAnswerFalse(entity.getAnswerFalse());
+        dto.setCreatedAt(entity.getCreatedAt());
+        dto.setUpdatedAt(entity.getUpdatedAt());
+        return dto;
+    }
+}
+
+===== D:\spring-work\oxquiz\src\main\java\com\my\oxquiz\member\entity\MemberEntity.java =====
+package com.my.oxquiz.member.entity;
+
+import com.my.oxquiz.common.entity.BaseEntity;
+import jakarta.persistence.*;
+import lombok.Data;
+import lombok.EqualsAndHashCode;
+
+// DB Table <-> Class가 1:1로 매핑
+@Entity
+@Data
+@EqualsAndHashCode(callSuper = false)
+@Table(name = "member")
+public class MemberEntity extends BaseEntity {
+
+    // PK 지정 (자동 증가)
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id; // mysql -> bigint
+
+    // 로그인 아이디 (중복 불가, 필수)
+    @Column(unique = true, nullable = false)
+    private String loginId;
+
+    // 암호화된 비밀번호 (필수)
+    @Column(nullable = false)
+    private String password;
+
+    // 권한 (ADMIN 또는 USER, 문자열로 DB 저장)
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private RoleType role;
+
+    // 승인 상태 (PENDING 또는 APPROVED, 문자열로 DB 저장)
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private MemberStatus status;
+
+    // 맞은 수 (NullPointerException 방지를 위해 Java 필드에서 0으로 초기화)
+    @Column(nullable = false)
+    private Integer answerTrue = 0;
+
+    // 틀린 수 (Java 필드에서 0으로 초기화)
+    @Column(nullable = false)
+    private Integer answerFalse = 0;
+}
+
+===== D:\spring-work\oxquiz\src\main\java\com\my\oxquiz\member\entity\MemberStatus.java =====
+package com.my.oxquiz.member.entity;
+
+public enum MemberStatus {
+    PENDING, APPROVED
+}
+
+===== D:\spring-work\oxquiz\src\main\java\com\my\oxquiz\member\entity\RoleType.java =====
+package com.my.oxquiz.member.entity;
+
+public enum RoleType {
+    ADMIN, USER
+}
+
+===== D:\spring-work\oxquiz\src\main\java\com\my\oxquiz\member\repository\MemberRepository.java =====
+package com.my.oxquiz.member.repository;
+
+import com.my.oxquiz.member.entity.MemberEntity;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+import java.util.Optional;
+
+@Repository
+public interface MemberRepository extends JpaRepository<MemberEntity, Long> {
+
+    // 1. 로그인 아이디 중복 여부 확인 (초기 관리자 생성 및 회원가입 중복 체크용)
+    // 실행 SQL: SELECT COUNT(*) > 0 FROM member WHERE login_id = ?
+    boolean existsByLoginId(String loginId);
+
+    // 2. 로그인 아이디로 회원 단건 조회 (로그인 검증용)
+    // 실행 SQL: SELECT * FROM member WHERE login_id = ?
+    Optional<MemberEntity> findByLoginId(String loginId);
+}
+
+===== D:\spring-work\oxquiz\src\main\java\com\my\oxquiz\member\service\AdminMemberService.java =====
+package com.my.oxquiz.member.service;
+
+import com.my.oxquiz.member.dto.MemberDto;
+import com.my.oxquiz.member.entity.MemberEntity;
+import com.my.oxquiz.member.entity.MemberStatus;
+import com.my.oxquiz.member.entity.RoleType;
+import com.my.oxquiz.member.repository.MemberRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.ArrayList;
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class AdminMemberService {
+
+    private final MemberRepository memberRepository;
+    private final PasswordEncoder passwordEncoder;
+
+    // 전체 회원 목록 조회 (Entity 리스트 -> DTO 리스트 변환)
+    public List<MemberDto> findAllMembers() {
+        List<MemberEntity> entityList = memberRepository.findAll();
+        List<MemberDto> dtoList = new ArrayList<>();
+
+        for (MemberEntity entity : entityList) {
+            dtoList.add(MemberDto.toDto(entity));
+        }
+
+        return dtoList;
+    }
+
+    // 회원 단건 조회 (비밀번호 변경 화면 출력용)
+    public MemberDto findMemberById(Long id) {
+        MemberEntity member = memberRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 회원입니다. id=" + id));
+
+        return MemberDto.toDto(member);
+    }
+
+    // 회원 승인 처리 (PENDING -> APPROVED)
+    @Transactional
+    public void approveMember(Long id) {
+        MemberEntity member = memberRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 회원입니다. id=" + id));
+
+        member.setStatus(MemberStatus.APPROVED);
+    }
+
+    // 관리자에 의한 회원 비밀번호 변경 (초기화)
+    @Transactional
+    public void updateMemberPassword(Long id, String newPassword, String confirmPassword) {
+        if (newPassword == null || newPassword.isBlank()) {
+            throw new IllegalArgumentException("새 비밀번호를 입력해주세요.");
+        }
+        if (confirmPassword == null || confirmPassword.isBlank()) {
+            throw new IllegalArgumentException("새 비밀번호 확인을 입력해주세요.");
+        }
+        if (!newPassword.equals(confirmPassword)) {
+            throw new IllegalArgumentException("새 비밀번호와 비밀번호 확인이 일치하지 않습니다.");
+        }
+
+        MemberEntity member = memberRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 회원입니다. id=" + id));
+
+        member.setPassword(passwordEncoder.encode(newPassword));
+    }
+
+    // 회원 삭제 (관리자 본인 및 ADMIN 계정 삭제 차단)
+    @Transactional
+    public void deleteMember(Long targetId, Long currentAdminId) {
+        if (targetId.equals(currentAdminId)) {
+            throw new IllegalArgumentException("현재 로그인 중인 관리자 본인은 삭제할 수 없습니다.");
+        }
+
+        MemberEntity member = memberRepository.findById(targetId)
+                .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 회원입니다. id=" + targetId));
+
+        if (member.getRole() == RoleType.ADMIN) {
+            throw new IllegalArgumentException("관리자 계정은 삭제할 수 없습니다.");
+        }
+
+        memberRepository.delete(member);
+    }
+}
+
+===== D:\spring-work\oxquiz\src\main\java\com\my\oxquiz\member\service\MemberService.java =====
+package com.my.oxquiz.member.service;
+
+import com.my.oxquiz.member.dto.MemberDto;
+import com.my.oxquiz.member.entity.MemberEntity;
+import com.my.oxquiz.member.entity.MemberStatus;
+import com.my.oxquiz.member.entity.RoleType;
+import com.my.oxquiz.member.repository.MemberRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class MemberService {
+
+    private final MemberRepository memberRepository;
+    private final PasswordEncoder passwordEncoder;
+
+    // 회원가입: 아이디 중복 체크 후 암호화하여 USER / PENDING 상태로 저장
+    @Transactional
+    public void signup(MemberDto dto) {
+        if (dto.getLoginId() == null || dto.getLoginId().isBlank()) {
+            throw new IllegalArgumentException("아이디를 입력해주세요.");
+        }
+        if (dto.getPassword() == null || dto.getPassword().isBlank()) {
+            throw new IllegalArgumentException("비밀번호를 입력해주세요.");
+        }
+        if (memberRepository.existsByLoginId(dto.getLoginId())) {
+            throw new IllegalArgumentException("이미 사용 중인 아이디입니다.");
+        }
+
+        MemberEntity member = new MemberEntity();
+        member.setLoginId(dto.getLoginId());
+        member.setPassword(passwordEncoder.encode(dto.getPassword()));
+        member.setRole(RoleType.USER);
+        member.setStatus(MemberStatus.PENDING);
+        member.setAnswerTrue(0);
+        member.setAnswerFalse(0);
+
+        memberRepository.save(member);
+    }
+
+    // 로그인 검증: PENDING / APPROVED / ADMIN 모두 로그인 허용 (퀴즈 접근만 인터셉터가 제어)
+    public MemberEntity login(String loginId, String password) {
+        MemberEntity member = memberRepository.findByLoginId(loginId)
+                .orElseThrow(() -> new IllegalArgumentException("아이디 또는 비밀번호가 일치하지 않습니다."));
+
+        if (!passwordEncoder.matches(password, member.getPassword())) {
+            throw new IllegalArgumentException("아이디 또는 비밀번호가 일치하지 않습니다.");
+        }
+
+        return member;
+    }
+
+    // 본인 비밀번호 변경 (일반 회원 / 관리자 공통)
+    @Transactional
+    public MemberEntity changeMyPassword(Long memberId,
+                                         String currentPassword,
+                                         String newPassword,
+                                         String confirmPassword) {
+        if (currentPassword == null || currentPassword.isBlank()) {
+            throw new IllegalArgumentException("현재 비밀번호를 입력해주세요.");
+        }
+        if (newPassword == null || newPassword.isBlank()) {
+            throw new IllegalArgumentException("새 비밀번호를 입력해주세요.");
+        }
+        if (confirmPassword == null || confirmPassword.isBlank()) {
+            throw new IllegalArgumentException("새 비밀번호 확인을 입력해주세요.");
+        }
+        if (!newPassword.equals(confirmPassword)) {
+            throw new IllegalArgumentException("새 비밀번호와 비밀번호 확인이 일치하지 않습니다.");
+        }
+
+        MemberEntity member = memberRepository.findById(memberId)
+                .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 회원입니다."));
+
+        if (!passwordEncoder.matches(currentPassword, member.getPassword())) {
+            throw new IllegalArgumentException("현재 비밀번호가 일치하지 않습니다.");
+        }
+        if (passwordEncoder.matches(newPassword, member.getPassword())) {
+            throw new IllegalArgumentException("현재 비밀번호와 다른 새 비밀번호를 입력해주세요.");
+        }
+
+        member.setPassword(passwordEncoder.encode(newPassword));
+        return member;
+    }
+}
+
+===== D:\spring-work\oxquiz\src\main\java\com\my\oxquiz\quiz\controller\AdminQuizController.java =====
+package com.my.oxquiz.quiz.controller;
+
+import com.my.oxquiz.quiz.dto.QuizDto;
+import com.my.oxquiz.quiz.service.AdminQuizService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+import java.util.Map;
+
+@Controller
+@RequestMapping("/admin/quiz")
+@RequiredArgsConstructor
+public class AdminQuizController {
+
+    private final AdminQuizService adminQuizService;
+
+    // 전체 퀴즈 목록 조회 및 등록 폼 화면
+    @GetMapping
+    public String quizList(Model model) {
+        var quizList = adminQuizService.getQuizList();
+        model.addAttribute("quizList", quizList);
+        model.addAttribute("quizForm", new QuizDto());
+        return "admin/quiz-list";
+    }
+
+    // 신규 퀴즈 저장 (검증 실패 시 경고 문구 출력, 성공 시 목록으로 리다이렉트)
+    @PostMapping("/insert")
+    public String insertQuiz(@ModelAttribute QuizDto quizDto,
+                             Model model,
+                             RedirectAttributes redirectAttributes) {
+        Map<String, String> errors = adminQuizService.validateQuiz(quizDto);
+
+        if (!errors.isEmpty()) {
+            model.addAttribute("error", "필수 항목을 모두 입력하고 정답을 선택해주세요.");
+            model.addAttribute("errors", errors);
+            model.addAttribute("quizForm", quizDto);
+            model.addAttribute("quizList", adminQuizService.getQuizList());
+            return "admin/quiz-list";
+        }
+
+        adminQuizService.insertQuiz(quizDto);
+        redirectAttributes.addFlashAttribute("message", "퀴즈가 등록되었습니다.");
+        return "redirect:/admin/quiz";
+    }
+
+    // 수정할 퀴즈 1건 조회 후 수정 폼 화면 이동
+    @GetMapping("/{id}")
+    public String updateForm(@PathVariable("id") Long id, Model model) {
+        model.addAttribute("quiz", adminQuizService.getQuizById(id));
+        return "admin/quiz-update";
+    }
+
+    // 퀴즈 수정 처리 후 목록으로 리다이렉트
+    @PostMapping("/update")
+    public String updateQuiz(@ModelAttribute QuizDto quizDto) {
+        adminQuizService.updateQuiz(quizDto);
+        return "redirect:/admin/quiz";
+    }
+
+    // 퀴즈 삭제 처리 후 목록으로 리다이렉트
+    @PostMapping("/delete")
+    public String deleteQuiz(@RequestParam("id") Long id) {
+        adminQuizService.deleteQuiz(id);
+        return "redirect:/admin/quiz";
+    }
+}
+
+===== D:\spring-work\oxquiz\src\main\java\com\my\oxquiz\quiz\controller\QuizPlayController.java =====
+package com.my.oxquiz.quiz.controller;
+
+import com.my.oxquiz.member.entity.MemberEntity;
+import com.my.oxquiz.quiz.dto.QuizDto;
+import com.my.oxquiz.quiz.service.QuizPlayService;
+import jakarta.servlet.http.HttpSession;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+
+@Controller
+@RequestMapping("/quiz")
+@RequiredArgsConstructor
+public class QuizPlayController {
+
+    private final QuizPlayService quizPlayService;
+
+    // TODO (팀원 1): 랜덤 퀴즈 1건 조회 -> 없으면 '등록된 문제가 없습니다.' 메시지 전달
+    @GetMapping("/play")
+    public String play(Model model) {
+        // 1. 랜덤 퀴즈 가져오기
+        QuizDto quiz = quizPlayService.findRandomQuiz();
+
+        // 2. 퀴즈가 없으면 메시지, 있으면 퀴즈를 화면에 보내기
+        if (quiz == null) {
+            model.addAttribute("message", "등록된 문제가 없습니다.");
+        } else {
+            model.addAttribute("quiz", quiz);
+        }
+        return "quiz/play";
+    }
+
+    // TODO (팀원 1): 정답 체크 + 로그인 회원의 answerTrue / answerFalse +1 저장 -> 결과 화면 이동
+    @PostMapping("/check")
+    public String check(@RequestParam("quizId") Long quizId,
+                        @RequestParam("userAnswer") Boolean userAnswer,
+                        HttpSession session,
+                        Model model) {
+        // 1. 세션에서 로그인한 회원 정보 꺼내기
+        MemberEntity loginMember = (MemberEntity) session.getAttribute("loginMember");
+        if (loginMember == null) return "redirect:/member/login";
+
+        // 2. 푼 퀴즈 가져오기 (없으면 다시 문제 화면으로)
+        QuizDto quiz = quizPlayService.findById(quizId);
+        if (quiz == null) return "redirect:/quiz/play";
+
+        // 3. 정답 체크 및 점수 저장
+        boolean correct = quizPlayService.checkAnswer(quizId, loginMember.getId(), userAnswer);
+
+        // 4. 결과를 화면에 보내기
+        model.addAttribute("correct", correct);
+        model.addAttribute("quiz", quiz);
+        return "quiz/result";
+    }
+}
+
+===== D:\spring-work\oxquiz\src\main\java\com\my\oxquiz\quiz\dto\QuizDto.java =====
+package com.my.oxquiz.quiz.dto;
+
+import com.my.oxquiz.quiz.entity.QuizEntity;
+import lombok.Data;
+
+import java.time.LocalDateTime;
+
+@Data
+public class QuizDto {
+
+    private Long id;
+    private String content;
+    private Boolean answer;
+    private String writer;
+    private LocalDateTime createdAt;
+    private LocalDateTime updatedAt;
+
+    // Entity -> DTO 변환
+    public static QuizDto toDto(QuizEntity entity) {
+        QuizDto dto = new QuizDto();
+        dto.setId(entity.getId());
+        dto.setContent(entity.getContent());
+        dto.setAnswer(entity.getAnswer());
+        dto.setWriter(entity.getWriter());
+        dto.setCreatedAt(entity.getCreatedAt());
+        dto.setUpdatedAt(entity.getUpdatedAt());
+        return dto;
+    }
+
+    // DTO -> Entity 변환 (팀원 2의 퀴즈 등록 시 편의용)
+    public QuizEntity toEntity() {
+        QuizEntity entity = new QuizEntity();
+        entity.setId(this.id);
+        entity.setContent(this.content);
+        entity.setAnswer(this.answer);
+        entity.setWriter(this.writer);
+        return entity;
+    }
+}
+
+===== D:\spring-work\oxquiz\src\main\java\com\my\oxquiz\quiz\entity\QuizEntity.java =====
+package com.my.oxquiz.quiz.entity;
+
+import com.my.oxquiz.common.entity.BaseEntity;
+import jakarta.persistence.*;
+import lombok.Data;
+import lombok.EqualsAndHashCode;
+
+// DB Table <-> Class가 1:1로 매핑
+@Entity
+@Data
+@EqualsAndHashCode(callSuper = false) // BaseEntity 상속 시 Lombok 경고 방지
+@Table(name = "quiz")
+public class QuizEntity extends BaseEntity {
+
+    // PK 지정 (자동 증가)
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id; // mysql -> bigint
+
+    // 퀴즈 내용 (필수, 긴 텍스트 저장을 위해 TEXT 타입 지정)
+    @Column(columnDefinition = "TEXT", nullable = false)
+    private String content;
+
+    // 정답 (필수, true = O, false = X)
+    @Column(nullable = false)
+    private Boolean answer;
+
+    // 작성자 (필수)
+    @Column(nullable = false)
+    private String writer;
+}
+
+===== D:\spring-work\oxquiz\src\main\java\com\my\oxquiz\quiz\repository\QuizRepository.java =====
+package com.my.oxquiz.quiz.repository;
+
+import com.my.oxquiz.quiz.entity.QuizEntity;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.stereotype.Repository;
+
+import java.util.Optional;
+
+@Repository
+public interface QuizRepository extends JpaRepository<QuizEntity, Long> {
+
+    // MySQL의 RAND() 함수를 사용해 퀴즈 1건을 무작위로 조회 (퀴즈 플레이용)
+    @Query(value = "SELECT * FROM quiz ORDER BY RAND() LIMIT 1", nativeQuery = true)
+    Optional<QuizEntity> findRandomQuiz();
+}
+
+===== D:\spring-work\oxquiz\src\main\java\com\my\oxquiz\quiz\service\AdminQuizService.java =====
+package com.my.oxquiz.quiz.service;
+
+import com.my.oxquiz.quiz.dto.QuizDto;
+import com.my.oxquiz.quiz.entity.QuizEntity;
+import com.my.oxquiz.quiz.repository.QuizRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+@Service
+public class AdminQuizService {
+
+    private final QuizRepository quizRepository;
+
+    // QuizRepository 객체를 전달받아 필드에 저장
+    public AdminQuizService(QuizRepository quizRepository) {
+        this.quizRepository = quizRepository;
+    }
+
+    // 전체 퀴즈 목록 조회
+    public List<QuizDto> getQuizList() {
+        return quizRepository.findAll()
+                .stream()
+                .map(QuizDto::toDto)
+                .toList();
+    }
+
+    // 퀴즈 입력값 검증 (문제, 정답, 작성자 필수 체크 및 공백만 입력 방지)
+    public Map<String, String> validateQuiz(QuizDto quizDto) {
+        Map<String, String> errors = new LinkedHashMap<>();
+
+        if (quizDto.getContent() == null || quizDto.getContent().isBlank()) {
+            errors.put("content", "문제를 입력해주세요.");
+        }
+        if (quizDto.getAnswer() == null) {
+            errors.put("answer", "정답(O 또는 X)을 선택해주세요.");
+        }
+        if (quizDto.getWriter() == null || quizDto.getWriter().isBlank()) {
+            errors.put("writer", "작성자를 입력해주세요.");
+        }
+
+        return errors;
+    }
+
+    // 신규 퀴즈 등록
+    @Transactional
+    public void insertQuiz(QuizDto quizDto) {
+        Map<String, String> errors = validateQuiz(quizDto);
+        if (!errors.isEmpty()) {
+            throw new IllegalArgumentException(String.join(" ", errors.values()));
+        }
+
+        quizDto.setContent(quizDto.getContent().trim());
+        quizDto.setWriter(quizDto.getWriter().trim());
+        quizRepository.save(quizDto.toEntity());
+    }
+
+    // 퀴즈 삭제
+    @Transactional
+    public void deleteQuiz(Long id) {
+        quizRepository.deleteById(id);
+    }
+
+    // 수정할 퀴즈 (1건) 꺼내오기
+    public QuizDto getQuizById(Long id) {
+        return quizRepository.findById(id)
+                .map(QuizDto::toDto)
+                .orElse(null);
+    }
+
+    // 퀴즈 내용 수정해서 저장하기
+    @Transactional
+    public void updateQuiz(QuizDto quizDto) {
+        QuizEntity quiz = quizRepository.findById(quizDto.getId()).orElse(null);
+        if (quiz != null) {
+            quiz.setContent(quizDto.getContent());
+            quiz.setAnswer(quizDto.getAnswer());
+            quiz.setWriter(quizDto.getWriter());
+        }
+    }
+}
+
+===== D:\spring-work\oxquiz\src\main\java\com\my\oxquiz\quiz\service\QuizPlayService.java =====
+package com.my.oxquiz.quiz.service;
+
+import com.my.oxquiz.member.entity.MemberEntity;
+import com.my.oxquiz.member.repository.MemberRepository;
+import com.my.oxquiz.quiz.dto.QuizDto;
+import com.my.oxquiz.quiz.entity.QuizEntity;
+import com.my.oxquiz.quiz.repository.QuizRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class QuizPlayService {
+    private final QuizRepository quizRepository;
+    private final MemberRepository memberRepository;
+
+    public QuizPlayService(QuizRepository quizRepository, MemberRepository memberRepository) {
+        this.quizRepository = quizRepository;
+        this.memberRepository = memberRepository;
+    }
+
+    // 랜덤 퀴즈 1개 가져오기
+    public QuizDto findRandomQuiz() {
+        QuizEntity quiz = quizRepository.findRandomQuiz().orElse(null);
+        // 등록된 퀴즈가 없으면 null
+        if (quiz == null) return null;
+        return QuizDto.toDto(quiz);
+    }
+
+    // 퀴즈 번호로 퀴즈 1개 가져오기 (결과 화면에서 사용)
+    public QuizDto findById(Long quizId) {
+        QuizEntity quiz = quizRepository.findById(quizId).orElse(null);
+        if (quiz == null) return null;
+        return QuizDto.toDto(quiz);
+    }
+
+    // 정답 체크 및 점수 저장
+    @Transactional
+    public boolean checkAnswer(Long quizId, Long memberId, Boolean userAnswer) {
+        // 1. 퀴즈와 회원을 DB에서 조회
+        QuizEntity quiz = quizRepository.findById(quizId).orElse(null);
+        MemberEntity member = memberRepository.findById(memberId).orElse(null);
+        if (quiz == null || member == null) return false;
+
+        // 2. 정답 비교
+        boolean correct = quiz.getAnswer().equals(userAnswer);
+
+        // 3. 맞으면 맞힌 수 +1, 틀리면 틀린 수 +1
+        if (correct) {
+            member.setAnswerTrue(member.getAnswerTrue() + 1);
+        } else {
+            member.setAnswerFalse(member.getAnswerFalse() + 1);
+        }
+
+        // 4. 저장
+        memberRepository.save(member);
+        return correct;
+    }
+}
+
+===== D:\spring-work\oxquiz\src\main\resources\application.properties =====
+spring.application.name=oxquiz
+# 이 파일은 프로젝트에 필요한 각종 설정을 기록하는 파일
+# MySQL 연결
+spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
+spring.datasource.url=jdbc:mysql://localhost:3306/oxquiz2
+spring.datasource.username=${DB_USER}
+spring.datasource.password=${DB_PW}
+
+# Hibernate SQL 로그
+spring.jpa.properties.hibernate.show_sql=true
+spring.jpa.properties.hibernate.format_sql=true
+
+# 테이블 자동 생성 전략
+spring.jpa.hibernate.ddl-auto=update
+# create : 프로젝트 초기, 테이블 지우고 다시 생성
+# update : 프로젝트 진행 중, 테이블 수정, 데이터 유지
+# validate : 프로젝트 진행 중, 구조만 맞는지 확인
+# none : 배포 시, 아무것도 안함.
+
+# SQL 바인딩 파라미터 로그
+logging.level.org.hibernate.orm.jdbc.bind=trace
+# Spring Boot 3.x, 4.x 공통 설정 (Hibernate 6 이상)
+
+# MySQL 방언 설정
+spring.jpa.database-platform=org.hibernate.dialect.MySQLDialect
+
+# 테이블을 만든 뒤 data.sql 실행
+# 테이블에 기초 데이터 넣고 시작할 대
+spring.jpa.defer-datasource-initialization=true
+#spring.sql.init.mode=always
+spring.sql.init.mode=never
+
+
+===== D:\spring-work\oxquiz\src\main\resources\static\css\style.css =====
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&display=swap');
+
+/* 기본 초기화 */
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+:root {
+    --bg: #f6f4ef;
+    --surface: #ffffff;
+    --ink: #141414;
+    --ink-muted: #52525b;
+    --border: #141414;
+    --border-soft: #e4e1d8;
+    --accent-o: #2563eb;
+    --accent-x: #ef4444;
+    --accent-yellow: #facc15;
+    --accent-green: #16a34a;
+    --shadow-sm: 3px 3px 0px #141414;
+    --shadow-md: 5px 5px 0px #141414;
+    --radius: 14px;
+}
+
+body {
+    font-family: 'Pretendard', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+    background-color: var(--bg);
+    background-image: radial-gradient(#d6d3c9 1px, transparent 1px);
+    background-size: 24px 24px;
+    color: var(--ink);
+    line-height: 1.6;
+    min-height: 100vh;
+}
+
+a {
+    text-decoration: none;
+    color: inherit;
+}
+
+/* 공통 상단 헤더 */
+.top-nav {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background-color: rgba(255, 255, 255, 0.95);
+    backdrop-filter: blur(8px);
+    color: var(--ink);
+    border-bottom: 2px solid var(--border);
+}
+
+.nav-container {
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+}
+
+.logo {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+    color: var(--ink);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.logo::before {
+    content: "OX";
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--accent-yellow);
+    color: var(--ink);
+    border: 2px solid var(--border);
+    box-shadow: 2px 2px 0 var(--border);
+    border-radius: 8px;
+    font-size: 13px;
+    padding: 2px 7px;
+    line-height: 1.2;
+}
+
+.nav-menu {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+}
+
+.user-greeting {
+    font-size: 13px;
+    color: var(--ink-muted);
+    background-color: var(--bg);
+    border: 1.5px solid var(--border-soft);
+    padding: 4px 10px;
+    border-radius: 999px;
+}
+
+.nav-link {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink);
+    padding: 6px 10px;
+    border-radius: 8px;
+    transition: background-color 0.15s, color 0.15s;
+}
+
+.nav-link:hover {
+    background-color: #ece9e0;
+}
+
+.admin-link {
+    background-color: #fef9c3;
+    border: 1.5px solid var(--border);
+    color: var(--ink);
+    font-weight: 700;
+}
+
+.admin-link:hover {
+    background-color: var(--accent-yellow);
+}
+
+.inline-form {
+    display: inline;
+}
+
+.nav-btn {
+    background-color: var(--ink);
+    color: #ffffff;
+    border: 2px solid var(--border);
+    padding: 7px 14px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 700;
+    box-shadow: 2px 2px 0 var(--accent-o);
+    transition: transform 0.12s, box-shadow 0.12s;
+}
+
+.nav-btn:hover {
+    transform: translate(-1px, -1px);
+    box-shadow: 3px 3px 0 var(--accent-o);
+}
+
+.nav-btn-outline {
+    background: var(--surface);
+    color: var(--ink);
+    border: 2px solid var(--border);
+    padding: 6px 12px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 0.15s, color 0.15s;
+}
+
+.nav-btn-outline:hover {
+    background-color: var(--ink);
+    color: #ffffff;
+}
+
+/* 메인 컨테이너 및 공통 카드 */
+.container {
+    max-width: 1080px;
+    margin: 40px auto;
+    padding: 0 24px 60px;
+}
+
+.card {
+    background-color: var(--surface);
+    border: 2px solid var(--border);
+    border-radius: var(--radius);
+    padding: 32px;
+    box-shadow: var(--shadow-md);
+}
+
+.card-narrow {
+    max-width: 480px;
+    margin: 0 auto;
+}
+
+.page-title {
+    font-size: 26px;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+    margin-bottom: 20px;
+    color: var(--ink);
+}
+
+/* ===== 메인 히어로 + 마우스 추적 마스코트 ===== */
+.hero-section {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 16px 0 36px;
+}
+
+.mascot-stage {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin-bottom: 18px;
+}
+
+.mascot-speech {
+    background-color: var(--surface);
+    border: 2px solid var(--border);
+    box-shadow: var(--shadow-sm);
+    border-radius: 999px;
+    padding: 7px 18px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ink);
+    margin-bottom: 14px;
+    position: relative;
+    transition: transform 0.15s;
+}
+
+.mascot-speech::after {
+    content: "";
+    position: absolute;
+    bottom: -7px;
+    left: 50%;
+    transform: translateX(-50%) rotate(45deg);
+    width: 10px;
+    height: 10px;
+    background-color: var(--surface);
+    border-right: 2px solid var(--border);
+    border-bottom: 2px solid var(--border);
+}
+
+.mascot-svg {
+    width: 210px;
+    height: 170px;
+    cursor: pointer;
+    user-select: none;
+    filter: drop-shadow(5px 5px 0px #141414);
+    transition: transform 0.18s ease;
+}
+
+.mascot-svg:hover {
+    transform: translateY(-4px);
+}
+
+.mascot-svg .eye-lid-group {
+    transform-box: fill-box;
+    transform-origin: center;
+    transition: transform 0.08s ease;
+}
+
+.mascot-svg.is-blinking .eye-lid-group {
+    transform: scaleY(0.08);
+}
+
+@keyframes mascotBounce {
+    0% { transform: scale(1, 1) translateY(0); }
+    30% { transform: scale(1.06, 0.92) translateY(4px); }
+    60% { transform: scale(0.95, 1.07) translateY(-10px); }
+    100% { transform: scale(1, 1) translateY(0); }
+}
+
+.mascot-svg.is-bouncing {
+    animation: mascotBounce 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hero-badge {
+    display: inline-block;
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    background-color: var(--accent-yellow);
+    border: 2px solid var(--border);
+    border-radius: 999px;
+    padding: 4px 12px;
+    margin-bottom: 12px;
+}
+
+.hero-title {
+    font-size: clamp(28px, 4.5vw, 44px);
+    font-weight: 800;
+    letter-spacing: -1.2px;
+    line-height: 1.2;
+    margin-bottom: 12px;
+    color: var(--ink);
+}
+
+.hero-title .highlight-o {
+    color: var(--accent-o);
+}
+
+.hero-title .highlight-x {
+    color: var(--accent-x);
+}
+
+.hero-subtitle {
+    max-width: 560px;
+    font-size: 16px;
+    color: var(--ink-muted);
+    margin-bottom: 16px;
+}
+
+.session-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background-color: var(--surface);
+    border: 2px solid var(--border);
+    border-radius: 999px;
+    padding: 6px 16px;
+    font-size: 13px;
+    font-weight: 600;
+    box-shadow: var(--shadow-sm);
+}
+
+/* ===== iLovePDF 스타일 기능 카드 그리드 ===== */
+.tool-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 20px;
+    margin-top: 8px;
+}
+
+.tool-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    background-color: var(--surface);
+    border: 2px solid var(--border);
+    border-radius: var(--radius);
+    padding: 26px 24px;
+    box-shadow: var(--shadow-md);
+    transition: transform 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+    position: relative;
+    min-height: 200px;
+}
+
+.tool-card:hover {
+    transform: translate(-3px, -3px);
+    box-shadow: 8px 8px 0px #141414;
+}
+
+.tool-card:active {
+    transform: translate(2px, 2px);
+    box-shadow: 2px 2px 0px #141414;
+}
+
+.tool-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+    border: 2px solid var(--border);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 20px;
+    font-weight: 700;
+    margin-bottom: 18px;
+    box-shadow: 2px 2px 0 var(--border);
+}
+
+.tool-icon-blue { background-color: #dbeafe; color: #1d4ed8; }
+.tool-icon-red { background-color: #fee2e2; color: #b91c1c; }
+.tool-icon-yellow { background-color: #fef08a; color: #854d0e; }
+.tool-icon-green { background-color: #dcfce7; color: #15803d; }
+.tool-icon-purple { background-color: #f3e8ff; color: #7e22ce; }
+
+.tool-card h3 {
+    font-size: 19px;
+    font-weight: 800;
+    margin-bottom: 6px;
+    color: var(--ink);
+}
+
+.tool-card p {
+    font-size: 14px;
+    color: var(--ink-muted);
+    margin-bottom: 18px;
+}
+
+.tool-arrow {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ink);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.tool-card:hover .tool-arrow {
+    color: var(--accent-o);
+}
+
+/* 알림 메시지 */
+.alert {
+    padding: 12px 16px;
+    border-radius: 10px;
+    margin-bottom: 18px;
+    font-size: 14px;
+    font-weight: 600;
+    border: 2px solid var(--border);
+}
+
+.alert-success {
+    background-color: #dcfce7;
+    color: #14532d;
+}
+
+.alert-error {
+    background-color: #fee2e2;
+    color: #7f1d1d;
+}
+
+/* 입력 폼 */
+.form-group {
+    margin-bottom: 16px;
+}
+
+.form-group label {
+    display: block;
+    font-size: 14px;
+    font-weight: 700;
+    margin-bottom: 6px;
+    color: var(--ink);
+}
+
+.form-control {
+    width: 100%;
+    padding: 11px 14px;
+    border: 2px solid var(--border);
+    border-radius: 10px;
+    font-size: 15px;
+    background-color: var(--surface);
+    transition: box-shadow 0.15s, border-color 0.15s;
+}
+
+.form-control:focus {
+    outline: none;
+    border-color: var(--accent-o);
+    box-shadow: 3px 3px 0 var(--accent-o);
+}
+
+/* 버튼 */
+.btn {
+    display: inline-block;
+    padding: 11px 18px;
+    border: 2px solid var(--border);
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    text-align: center;
+    box-shadow: var(--shadow-sm);
+    transition: transform 0.12s, box-shadow 0.12s, background-color 0.12s;
+}
+
+.btn:hover {
+    transform: translate(-1px, -1px);
+    box-shadow: 4px 4px 0px var(--border);
+}
+
+.btn:active {
+    transform: translate(2px, 2px);
+    box-shadow: 1px 1px 0px var(--border);
+}
+
+.btn-full {
+    width: 100%;
+}
+
+.btn-primary {
+    background-color: var(--accent-o);
+    color: #ffffff;
+}
+
+.btn-primary:hover {
+    background-color: #1d4ed8;
+}
+
+.btn-success {
+    background-color: var(--accent-green);
+    color: #ffffff;
+    padding: 6px 12px;
+    font-size: 13px;
+}
+
+.btn-success:hover {
+    background-color: #15803d;
+}
+
+.btn-secondary {
+    background-color: #f4f4f5;
+    color: var(--ink);
+}
+
+.btn-secondary:hover {
+    background-color: #e4e4e7;
+}
+
+.btn-danger {
+    background-color: var(--accent-x);
+    color: #ffffff;
+}
+
+.btn-danger:hover {
+    background-color: #dc2626;
+}
+
+.btn-sm {
+    padding: 6px 10px;
+    font-size: 12px;
+    box-shadow: 2px 2px 0 var(--border);
+}
+
+.btn-group {
+    display: flex;
+    gap: 12px;
+    margin-top: 20px;
+}
+
+.form-footer {
+    margin-top: 20px;
+    text-align: center;
+    font-size: 14px;
+    color: var(--ink-muted);
+}
+
+.form-footer a {
+    color: var(--accent-o);
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+/* 테이블 (회원 목록, 퀴즈 목록 공통) */
+.data-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 12px;
+    font-size: 14px;
+}
+
+.data-table th,
+.data-table td {
+    padding: 13px 10px;
+    border-bottom: 1.5px solid var(--border-soft);
+    text-align: center;
+}
+
+.data-table th {
+    background-color: var(--bg);
+    font-weight: 800;
+    color: var(--ink);
+    border-top: 2px solid var(--border);
+    border-bottom: 2px solid var(--border);
+}
+
+.data-table tbody tr:hover {
+    background-color: #faf8f3;
+}
+
+/* 상태 배지 */
+.badge {
+    display: inline-block;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1.5px solid var(--border);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.badge-pending {
+    background-color: #fef3c7;
+    color: #92400e;
+}
+
+.badge-approved {
+    background-color: #dcfce7;
+    color: #166534;
+}
+
+.badge-admin {
+    background-color: #dbeafe;
+    color: #1e40af;
+}
+
+.badge-user {
+    background-color: #f3f4f6;
+    color: #374151;
+}
+
+.action-buttons {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+/* 반응형 */
+@media (max-width: 640px) {
+    .nav-container {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+    .card {
+        padding: 22px;
+    }
+}
+
+/* Edge 브라우저 기본 비밀번호 표시 아이콘 숨김 (커스텀 버튼과 중복 방지) */
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+    display: none;
+}
+
+/* 커스텀 비밀번호 표시/숨김 입력 영역 */
+.password-wrapper {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+}
+
+.password-wrapper .form-control {
+    padding-right: 46px;
+}
+
+.password-toggle-btn {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 34px;
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: none;
+    border-radius: 8px;
+    color: var(--ink-muted);
+    cursor: pointer;
+    transition: background-color 0.15s, color 0.15s;
+}
+
+.password-toggle-btn:hover {
+    background-color: #ece9e0;
+    color: var(--ink);
+}
+
+.password-toggle-btn:focus-visible {
+    outline: 2px solid var(--accent-o);
+    outline-offset: 1px;
+}
+
+===== D:\spring-work\oxquiz\src\main\resources\static\js\mascot.js =====
+document.addEventListener("DOMContentLoaded", () => {
+    const mascot = document.getElementById("ox-mascot");
+    if (!mascot) return;
+
+    const eyes = Array.from(mascot.querySelectorAll(".eye-socket")).map((socket) => ({
+        socket,
+        pupil: socket.querySelector(".pupil-group"),
+        maxRadius: 9,
+        currentX: 0,
+        currentY: 0,
+        targetX: 0,
+        targetY: 0
+    }));
+
+    const faceGroup = mascot.querySelector(".mascot-face");
+    const speechBubble = document.getElementById("mascot-speech");
+    const defaultSpeech = speechBubble ? speechBubble.dataset.defaultText : "";
+
+    let faceCurrentX = 0;
+    let faceCurrentY = 0;
+    let faceTargetX = 0;
+    let faceTargetY = 0;
+
+    // 1. 마우스 이동 시 각 눈의 목표 좌표 계산
+    window.addEventListener("mousemove", (e) => {
+        const mouseX = e.clientX;
+        const mouseY = e.clientY;
+
+        eyes.forEach((eye) => {
+            const rect = eye.socket.getBoundingClientRect();
+            const centerX = rect.left + rect.width / 2;
+            const centerY = rect.top + rect.height / 2;
+
+            const dx = mouseX - centerX;
+            const dy = mouseY - centerY;
+            const angle = Math.atan2(dy, dx);
+            const distance = Math.min(Math.hypot(dx, dy) / 22, eye.maxRadius);
+
+            eye.targetX = Math.cos(angle) * distance;
+            eye.targetY = Math.sin(angle) * distance;
+        });
+
+        // 얼굴 전체도 아주 미세하게 시선 방향으로 따라옴 (입체감)
+        const mascotRect = mascot.getBoundingClientRect();
+        const mCenterX = mascotRect.left + mascotRect.width / 2;
+        const mCenterY = mascotRect.top + mascotRect.height / 2;
+        const fAngle = Math.atan2(mouseY - mCenterY, mouseX - mCenterX);
+        const fDist = Math.min(Math.hypot(mouseX - mCenterX, mouseY - mCenterY) / 80, 3.5);
+        faceTargetX = Math.cos(fAngle) * fDist;
+        faceTargetY = Math.sin(fAngle) * fDist;
+    });
+
+    // 마우스가 창 밖으로 나가면 정면 응시로 복귀
+    document.addEventListener("mouseleave", () => {
+        eyes.forEach((eye) => {
+            eye.targetX = 0;
+            eye.targetY = 0;
+        });
+        faceTargetX = 0;
+        faceTargetY = 0;
+    });
+
+    // 2. 부드러운 보간(Lerp) 렌더링 루프
+    function animate() {
+        const ease = 0.18;
+
+        eyes.forEach((eye) => {
+            eye.currentX += (eye.targetX - eye.currentX) * ease;
+            eye.currentY += (eye.targetY - eye.currentY) * ease;
+            eye.pupil.setAttribute(
+                "transform",
+                `translate(${eye.currentX.toFixed(2)}, ${eye.currentY.toFixed(2)})`
+            );
+        });
+
+        if (faceGroup) {
+            faceCurrentX += (faceTargetX - faceCurrentX) * 0.12;
+            faceCurrentY += (faceTargetY - faceCurrentY) * 0.12;
+            faceGroup.setAttribute(
+                "transform",
+                `translate(${faceCurrentX.toFixed(2)}, ${faceCurrentY.toFixed(2)})`
+            );
+        }
+
+        requestAnimationFrame(animate);
+    }
+    requestAnimationFrame(animate);
+
+    // 3. 자연스러운 랜덤 눈 깜빡임
+    function scheduleBlink() {
+        const nextBlinkMs = 2600 + Math.random() * 3200;
+        setTimeout(() => {
+            mascot.classList.add("is-blinking");
+            setTimeout(() => {
+                mascot.classList.remove("is-blinking");
+                scheduleBlink();
+            }, 140);
+        }, nextBlinkMs);
+    }
+    scheduleBlink();
+
+    // 4. 캐릭터 클릭 시 점프 + 반응 멘트
+    const clickMessages = [
+        "정답은 O일까요, X일까요?",
+        "눈이 마우스 따라가는 중!",
+        "오늘 정답률 100% 도전!",
+        "준비됐으면 아래 카드를 눌러봐요!"
+    ];
+    let clickIdx = 0;
+
+    mascot.addEventListener("click", () => {
+        mascot.classList.remove("is-bouncing");
+        void mascot.offsetWidth; // 애니메이션 재실행용 리플로우
+        mascot.classList.add("is-bouncing");
+
+        if (speechBubble) {
+            speechBubble.textContent = clickMessages[clickIdx % clickMessages.length];
+            clickIdx++;
+        }
+    });
+
+    // 5. 기능 카드에 마우스를 올리면 캐릭터 말풍선 연동
+    if (speechBubble) {
+        document.querySelectorAll("[data-mascot-tip]").forEach((el) => {
+            el.addEventListener("mouseenter", () => {
+                speechBubble.textContent = el.dataset.mascotTip;
+            });
+            el.addEventListener("mouseleave", () => {
+                speechBubble.textContent = defaultSpeech;
+            });
+        });
+    }
+});
+
+===== D:\spring-work\oxquiz\src\main\resources\static\js\password-toggle.js =====
+(() => {
+    const initPasswordToggles = () => {
+        const passwordInputs = document.querySelectorAll('input[type="password"]');
+        if (passwordInputs.length === 0) return;
+
+        const eyeOpenSvg = `
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                <circle cx="12" cy="12" r="3"></circle>
+            </svg>
+        `;
+
+        const eyeClosedSvg = `
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path>
+                <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path>
+                <line x1="1" y1="1" x2="23" y2="23"></line>
+                <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"></path>
+            </svg>
+        `;
+
+        passwordInputs.forEach((input) => {
+            // 중복 생성 방지
+            if (input.parentElement && input.parentElement.classList.contains("password-wrapper")) {
+                return;
+            }
+
+            // 1. 입력칸을 감싸는 wrapper 생성
+            const wrapper = document.createElement("div");
+            wrapper.className = "password-wrapper";
+            input.parentNode.insertBefore(wrapper, input);
+            wrapper.appendChild(input);
+
+            // 2. 커스텀 비밀번호 표시/숨김 버튼 생성
+            const toggleBtn = document.createElement("button");
+            toggleBtn.type = "button";
+            toggleBtn.className = "password-toggle-btn";
+            toggleBtn.setAttribute("aria-label", "비밀번호 표시");
+            toggleBtn.setAttribute("aria-pressed", "false");
+            toggleBtn.title = "비밀번호 보기";
+            toggleBtn.innerHTML = eyeOpenSvg;
+
+            // 3. 클릭 시 password <-> text 전환
+            toggleBtn.addEventListener("click", () => {
+                const isHidden = input.type === "password";
+                input.type = isHidden ? "text" : "password";
+
+                toggleBtn.innerHTML = isHidden ? eyeClosedSvg : eyeOpenSvg;
+                toggleBtn.setAttribute("aria-label", isHidden ? "비밀번호 숨기기" : "비밀번호 표시");
+                toggleBtn.setAttribute("aria-pressed", String(isHidden));
+                toggleBtn.title = isHidden ? "비밀번호 숨기기" : "비밀번호 보기";
+
+                // 클릭 후 바로 이어서 입력할 수 있도록 포커스 및 커서 위치 유지
+                input.focus();
+                const length = input.value.length;
+                input.setSelectionRange(length, length);
+            });
+
+            wrapper.appendChild(toggleBtn);
+        });
+    };
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", initPasswordToggles);
+    } else {
+        initPasswordToggles();
+    }
+})();
+
+===== D:\spring-work\oxquiz\src\main\resources\templates\index.html =====
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OX QUIZ</title>
+    <link rel="stylesheet" th:href="@{/css/style.css}">
+</head>
+<body>
+<!-- 공통 상단 메뉴 -->
+<div th:replace="~{fragments/header :: header}"></div>
+
+<main class="container">
+    <!-- 1. 히어로 영역: 마우스 시선 추적 캐릭터 + 타이틀 -->
+    <section class="hero-section">
+        <div class="mascot-stage">
+            <div id="mascot-speech"
+                 class="mascot-speech"
+                 th:attr="data-default-text=${session.loginMember == null ? '마우스를 움직여 보세요! 로그인 후 퀴즈에 도전할 수 있어요.' : session.loginMember.loginId + '님, 오늘 몇 문제나 맞힐 수 있을까요?'}"
+                 th:text="${session.loginMember == null ? '마우스를 움직여 보세요! 로그인 후 퀴즈에 도전할 수 있어요.' : session.loginMember.loginId + '님, 오늘 몇 문제나 맞힐 수 있을까요?'}">
+                마우스를 움직여 보세요!
+            </div>
+
+            <!-- 인라인 SVG 마스코트 (마우스 추적 눈동자) -->
+            <svg id="ox-mascot" class="mascot-svg" viewBox="0 0 220 180" xmlns="http://www.w3.org/2000/svg"
+                 role="img" aria-label="마우스를 따라 눈이 움직이는 OX 퀴즈 캐릭터">
+                <!-- 왼쪽 O 귀 배지 -->
+                <circle cx="42" cy="46" r="22" fill="#2563eb" stroke="#141414" stroke-width="4"/>
+                <circle cx="42" cy="46" r="9" fill="none" stroke="#ffffff" stroke-width="4"/>
+
+                <!-- 오른쪽 X 귀 배지 -->
+                <circle cx="178" cy="46" r="22" fill="#ef4444" stroke="#141414" stroke-width="4"/>
+                <path d="M170 38 L186 54 M186 38 L170 54" stroke="#ffffff" stroke-width="4" stroke-linecap="round"/>
+
+                <!-- 캐릭터 몸통 -->
+                <rect x="34" y="34" width="152" height="130" rx="54" fill="#facc15" stroke="#141414" stroke-width="4.5"/>
+
+                <!-- 미세 시차 이동 얼굴 그룹 -->
+                <g class="mascot-face">
+                    <!-- 볼 터치 -->
+                    <ellipse cx="62" cy="116" rx="10" ry="6" fill="#fb7185" opacity="0.55"/>
+                    <ellipse cx="158" cy="116" rx="10" ry="6" fill="#fb7185" opacity="0.55"/>
+
+                    <!-- 왼쪽 눈 -->
+                    <g class="eye-lid-group">
+                        <g class="eye-socket">
+                            <circle cx="84" cy="92" r="22" fill="#ffffff" stroke="#141414" stroke-width="4"/>
+                            <g class="pupil-group">
+                                <circle cx="84" cy="92" r="10" fill="#141414"/>
+                                <circle cx="88" cy="88" r="3.2" fill="#ffffff"/>
+                            </g>
+                        </g>
+                    </g>
+
+                    <!-- 오른쪽 눈 -->
+                    <g class="eye-lid-group">
+                        <g class="eye-socket">
+                            <circle cx="136" cy="92" r="22" fill="#ffffff" stroke="#141414" stroke-width="4"/>
+                            <g class="pupil-group">
+                                <circle cx="136" cy="92" r="10" fill="#141414"/>
+                                <circle cx="140" cy="88" r="3.2" fill="#ffffff"/>
+                            </g>
+                        </g>
+                    </g>
+
+                    <!-- 미소 입 -->
+                    <path d="M98 124 Q110 137 122 124" fill="none" stroke="#141414" stroke-width="4" stroke-linecap="round"/>
+                </g>
+            </svg>
+        </div>
+
+        <span class="hero-badge">Interactive OX Quiz Platform</span>
+        <h1 class="hero-title">
+            단 두 가지 선택, <span class="highlight-o">O</span> 아니면 <span class="highlight-x">X</span>
+        </h1>
+        <p class="hero-subtitle">
+            관리자 승인을 받은 회원이라면 누구나 랜덤 OX 퀴즈에 도전하고 실시간 정답률을 기록할 수 있습니다.
+        </p>
+
+        <!-- 로그인 상태 요약 배지 -->
+        <div th:if="${session.loginMember != null}" class="session-pill">
+            <strong th:text="${session.loginMember.loginId}"></strong>
+            <span class="badge badge-admin" th:if="${session.loginMember.role.name() == 'ADMIN'}">ADMIN</span>
+            <span class="badge badge-user" th:if="${session.loginMember.role.name() == 'USER'}">USER</span>
+            <span class="badge badge-approved" th:if="${session.loginMember.status.name() == 'APPROVED'}">승인 완료</span>
+            <span class="badge badge-pending" th:if="${session.loginMember.status.name() == 'PENDING'}">승인 대기</span>
+        </div>
+    </section>
+
+    <!-- 2. iLovePDF 스타일 기능 카드 그리드 -->
+    <!-- A. 비로그인 상태 카드 -->
+    <section th:if="${session.loginMember == null}" class="tool-grid">
+        <a th:href="@{/member/login}" class="tool-card" data-mascot-tip="이미 계정이 있다면 바로 로그인하세요!">
+            <div>
+                <div class="tool-icon tool-icon-blue">IN</div>
+                <h3>로그인</h3>
+                <p>기존 계정으로 접속해 퀴즈 플레이와 누적 정답률을 확인합니다.</p>
+            </div>
+            <span class="tool-arrow">로그인하기 &rarr;</span>
+        </a>
+
+        <a th:href="@{/member/signup}" class="tool-card" data-mascot-tip="새 계정을 만들고 관리자 승인을 요청해 보세요!">
+            <div>
+                <div class="tool-icon tool-icon-yellow">UP</div>
+                <h3>회원가입</h3>
+                <p>아이디와 비밀번호만으로 간편하게 가입하고 승인을 요청합니다.</p>
+            </div>
+            <span class="tool-arrow">가입 시작하기 &rarr;</span>
+        </a>
+    </section>
+
+    <!-- B. 로그인 상태 카드 -->
+    <section th:if="${session.loginMember != null}" class="tool-grid">
+        <!-- 퀴즈 풀기 -->
+        <a th:href="@{/quiz/play}" class="tool-card"
+           th:attr="data-mascot-tip=${session.loginMember.status.name() == 'APPROVED' ? '랜덤 OX 문제가 기다리고 있어요!' : '승인 대기 중에는 마이페이지로 안내됩니다.'}">
+            <div>
+                <div class="tool-icon tool-icon-blue">OX</div>
+                <h3>퀴즈 풀기</h3>
+                <p th:if="${session.loginMember.status.name() == 'APPROVED'}">
+                    무작위로 출제되는 OX 퀴즈를 풀고 맞힌 문제와 오답 기록을 쌓아보세요.
+                </p>
+                <p th:if="${session.loginMember.status.name() == 'PENDING'}">
+                    현재 승인 대기 상태입니다. 관리자 승인 완료 후 즉시 플레이할 수 있습니다.
+                </p>
+            </div>
+            <span class="tool-arrow">도전하기 &rarr;</span>
+        </a>
+
+        <!-- 마이페이지 -->
+        <a th:href="@{/member/my-page}" class="tool-card" data-mascot-tip="지금까지 맞힌 문제 수와 정답률을 확인해요!">
+            <div>
+                <div class="tool-icon tool-icon-green">MY</div>
+                <h3>마이페이지</h3>
+                <p>내 승인 상태, 맞힌 문제, 틀린 문제, 실시간 정답률을 한눈에 조회합니다.</p>
+            </div>
+            <span class="tool-arrow">성적 확인 &rarr;</span>
+        </a>
+
+        <!-- 비밀번호 변경 -->
+        <a th:href="@{/member/password}" class="tool-card" data-mascot-tip="주기적인 비밀번호 변경으로 계정을 보호하세요!">
+            <div>
+                <div class="tool-icon tool-icon-purple">PW</div>
+                <h3>비밀번호 변경</h3>
+                <p>현재 비밀번호를 확인한 뒤 새로운 비밀번호로 안전하게 변경합니다.</p>
+            </div>
+            <span class="tool-arrow">보안 설정 &rarr;</span>
+        </a>
+
+        <!-- 관리자 전용: 퀴즈 관리 -->
+        <a th:if="${session.loginMember.role.name() == 'ADMIN'}"
+           th:href="@{/admin/quiz}"
+           class="tool-card"
+           data-mascot-tip="관리자 모드: 새 퀴즈를 등록하거나 수정·삭제할 수 있어요.">
+            <div>
+                <div class="tool-icon tool-icon-yellow">QZ</div>
+                <h3>퀴즈 관리</h3>
+                <p>전체 OX 퀴즈 목록을 조회하고 신규 문제 등록, 수정, 삭제를 관리합니다.</p>
+            </div>
+            <span class="tool-arrow">퀴즈 관리 &rarr;</span>
+        </a>
+
+        <!-- 관리자 전용: 회원 관리 -->
+        <a th:if="${session.loginMember.role.name() == 'ADMIN'}"
+           th:href="@{/admin/member}"
+           class="tool-card"
+           data-mascot-tip="관리자 모드: 가입 대기 회원 승인 및 계정 관리를 처리해요.">
+            <div>
+                <div class="tool-icon tool-icon-red">AD</div>
+                <h3>회원 관리</h3>
+                <p>신규 가입 회원을 승인하고, 회원 비밀번호 재설정 및 삭제를 처리합니다.</p>
+            </div>
+            <span class="tool-arrow">회원 관리 &rarr;</span>
+        </a>
+    </section>
+</main>
+
+<script th:src="@{/js/mascot.js}"></script>
+</body>
+</html>
+
+===== D:\spring-work\oxquiz\src\main\resources\templates\admin\member-list.html =====
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>회원 관리</title>
+    <link rel="stylesheet" th:href="@{/css/style.css}">
+</head>
+<body>
+<!-- 공통 상단 메뉴 -->
+<div th:replace="~{fragments/header :: header}"></div>
+
+<main class="container">
+    <div class="card">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+            <h2 class="page-title" style="margin-bottom: 0;">회원 관리 목록</h2>
+            <!-- 관리자 본인 비밀번호 변경 바로가기 -->
+            <a th:href="@{/member/password}" class="btn btn-primary btn-sm">내 비밀번호 변경</a>
+        </div>
+
+        <!-- 처리 결과 안내 문구 -->
+        <div th:if="${message}" th:text="${message}" class="alert alert-success"></div>
+        <div th:if="${error}" th:text="${error}" class="alert alert-error"></div>
+
+        <table class="data-table">
+            <thead>
+            <tr>
+                <th>번호</th>
+                <th>아이디</th>
+                <th>권한</th>
+                <th>승인 상태</th>
+                <th>맞은 수</th>
+                <th>틀린 수</th>
+                <th>가입일</th>
+                <th>관리</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="member : ${memberList}">
+                <td th:text="${member.id}">1</td>
+                <td th:text="${member.loginId}">user1</td>
+
+                <!-- 권한 배지 -->
+                <td>
+                    <span th:if="${member.role.name() == 'ADMIN'}" class="badge badge-admin">관리자</span>
+                    <span th:if="${member.role.name() == 'USER'}" class="badge badge-user">일반회원</span>
+                </td>
+
+                <!-- 상태 배지 -->
+                <td>
+                    <span th:if="${member.status.name() == 'PENDING'}" class="badge badge-pending">승인 대기</span>
+                    <span th:if="${member.status.name() == 'APPROVED'}" class="badge badge-approved">승인 완료</span>
+                </td>
+
+                <td th:text="${member.answerTrue}">0</td>
+                <td th:text="${member.answerFalse}">0</td>
+                <td th:text="${member.createdAt != null ? #temporals.format(member.createdAt, 'yyyy-MM-dd HH:mm') : '-'}">
+                    2026-12-17
+                </td>
+
+                <!-- 관리 버튼 영역: 승인 / 비밀번호 변경 / 삭제 -->
+                <td>
+                    <div class="action-buttons">
+                        <!-- 승인 버튼: PENDING 상태일 때만 출력 -->
+                        <form th:if="${member.status.name() == 'PENDING'}"
+                              th:action="@{/admin/member/{id}/approve(id=${member.id})}"
+                              method="post"
+                              class="inline-form">
+                            <button type="submit" class="btn btn-success btn-sm">승인</button>
+                        </form>
+
+                        <!-- 본인(관리자) 행이면 본인 비밀번호 변경 페이지로 이동 -->
+                        <a th:if="${session.loginMember.id == member.id}"
+                           th:href="@{/member/password}"
+                           class="btn btn-primary btn-sm">비번 변경</a>
+
+                        <!-- 타 회원 행이면 관리자용 비밀번호 변경 화면으로 이동 -->
+                        <a th:if="${session.loginMember.id != member.id}"
+                           th:href="@{/admin/member/{id}/password(id=${member.id})}"
+                           class="btn btn-secondary btn-sm">비번 변경</a>
+
+                        <!-- 삭제 버튼: 본인 및 ADMIN 계정 제외 -->
+                        <form th:if="${session.loginMember.id != member.id and member.role.name() != 'ADMIN'}"
+                              th:action="@{/admin/member/{id}/delete(id=${member.id})}"
+                              method="post"
+                              class="inline-form"
+                              onsubmit="return confirm('정말 이 회원을 삭제하시겠습니까?');">
+                            <button type="submit" class="btn btn-danger btn-sm">삭제</button>
+                        </form>
+                    </div>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+</main>
+</body>
+</html>
+
+===== D:\spring-work\oxquiz\src\main\resources\templates\admin\member-password.html =====
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>회원 비밀번호 변경</title>
+    <link rel="stylesheet" th:href="@{/css/style.css}">
+</head>
+<body>
+<div th:replace="~{fragments/header :: header}"></div>
+
+<main class="container">
+    <div class="card card-narrow">
+        <h2 class="page-title">회원 비밀번호 변경</h2>
+
+        <div th:if="${error}" th:text="${error}" class="alert alert-error"></div>
+
+        <form th:action="@{/admin/member/{id}/password(id=${member.id})}" method="post">
+            <div class="form-group">
+                <label>대상 회원 아이디</label>
+                <input type="text" th:value="${member.loginId}" class="form-control" readonly
+                       style="background-color: #f3f4f6; color: #6b7280;">
+            </div>
+
+            <div class="form-group">
+                <label for="newPassword">새 비밀번호</label>
+                <input type="password" id="newPassword" name="newPassword" class="form-control" required>
+            </div>
+
+            <div class="form-group">
+                <label for="confirmPassword">새 비밀번호 확인</label>
+                <input type="password" id="confirmPassword" name="confirmPassword" class="form-control" required>
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-full">비밀번호 변경</button>
+        </form>
+
+        <div class="form-footer">
+            <a th:href="@{/admin/member}">회원 목록으로</a>
+        </div>
+    </div>
+</main>
+</body>
+</html>
+
+===== D:\spring-work\oxquiz\src\main\resources\templates\admin\quiz-list.html =====
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>퀴즈 관리</title>
+    <link rel="stylesheet" th:href="@{/css/style.css}">
+</head>
+<body>
+<div th:replace="~{fragments/header :: header}"></div>
+
+<main class="container">
+    <div class="card" style="margin-bottom: 24px;">
+        <h2 class="page-title">퀴즈 목록</h2>
+        <h3 style="font-size: 17px; margin-bottom: 14px; color: #374151;">퀴즈 등록</h3>
+
+        <!-- 등록 성공 / 입력 누락 경고 문구 -->
+        <div th:if="${message}" th:text="${message}" class="alert alert-success"></div>
+        <div th:if="${error}" th:text="${error}" class="alert alert-error"></div>
+
+        <form th:action="@{/admin/quiz/insert}" method="post">
+            <div class="form-group">
+                <label for="content">문제</label>
+                <input type="text" id="content" name="content" th:value="${quizForm.content}" class="form-control">
+                <p th:if="${errors != null and errors.containsKey('content')}"
+                   th:text="${errors['content']}"
+                   style="color: #dc2626; font-size: 13px; margin-top: 6px;"></p>
+            </div>
+
+            <div class="form-group">
+                <label>정답</label>
+                <div>
+                    <input type="radio" name="answer" value="true" th:checked="${quizForm.answer == true}"> O
+                    &nbsp;&nbsp;
+                    <input type="radio" name="answer" value="false" th:checked="${quizForm.answer == false}"> X
+                </div>
+                <p th:if="${errors != null and errors.containsKey('answer')}"
+                   th:text="${errors['answer']}"
+                   style="color: #dc2626; font-size: 13px; margin-top: 6px;"></p>
+            </div>
+
+            <div class="form-group">
+                <label for="writer">작성자</label>
+                <input type="text" id="writer" name="writer" th:value="${quizForm.writer}" class="form-control">
+                <p th:if="${errors != null and errors.containsKey('writer')}"
+                   th:text="${errors['writer']}"
+                   style="color: #dc2626; font-size: 13px; margin-top: 6px;"></p>
+            </div>
+
+            <button type="submit" class="btn btn-primary">등록</button>
+        </form>
+    </div>
+
+    <div class="card">
+        <table class="data-table">
+            <thead>
+            <tr>
+                <th>번호</th>
+                <th>문제</th>
+                <th>정답</th>
+                <th>작성자</th>
+                <th>수정</th>
+                <th>삭제</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="quiz, status : ${quizList}">
+                <td th:text="${status.index + 1}"></td>
+                <td th:text="${quiz.content}"></td>
+                <td th:text="${quiz.answer}"></td>
+                <td th:text="${quiz.writer}"></td>
+                <td>
+                    <a th:href="@{/admin/quiz/{id}(id=${quiz.id})}" class="btn btn-success">수정</a>
+                </td>
+                <td>
+                    <form th:action="@{/admin/quiz/delete}" method="post" class="inline-form">
+                        <input type="hidden" name="id" th:value="${quiz.id}">
+                        <button type="submit" class="btn btn-secondary">삭제</button>
+                    </form>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+</main>
+</body>
+</html>
+
+===== D:\spring-work\oxquiz\src\main\resources\templates\admin\quiz-update.html =====
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>퀴즈 수정</title>
+    <link rel="stylesheet" th:href="@{/css/style.css}">
+</head>
+<body>
+<div th:replace="~{fragments/header :: header}"></div>
+
+<main class="container">
+    <div class="card card-narrow">
+        <h2 class="page-title">퀴즈 수정</h2>
+
+        <form th:action="@{/admin/quiz/update}" method="post">
+
+            <input type="hidden" name="id" th:value="${quiz.id}">
+
+            <div class="form-group">
+                <label>문제</label>
+                <input type="text" name="content" th:value="${quiz.content}" class="form-control">
+            </div>
+
+            <div class="form-group">
+                <label>정답</label>
+                <div>
+                    <input type="radio" name="answer" value="true"
+                           th:checked="${quiz.answer == true}"> O
+                    &nbsp;&nbsp;
+                    <input type="radio" name="answer" value="false"
+                           th:checked="${quiz.answer == false}"> X
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label>작성자</label>
+                <input type="text" name="writer" th:value="${quiz.writer}" class="form-control">
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-full">수정</button>
+        </form>
+
+        <div class="form-footer">
+            <a th:href="@{/admin/quiz}">목록으로</a>
+        </div>
+    </div>
+</main>
+
+</body>
+</html>
+
+===== D:\spring-work\oxquiz\src\main\resources\templates\fragments\header.html =====
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<!-- 다른 HTML에서 th:replace="~{fragments/header :: header}"로 불러다 쓰는 조각 -->
+<header th:fragment="header" class="top-nav">
+    <div class="nav-container">
+        <a th:href="@{/}" class="logo">OX QUIZ</a>
+
+        <nav class="nav-menu">
+            <!-- 1. 비로그인 상태 -->
+            <th:block th:if="${session.loginMember == null}">
+                <a th:href="@{/member/login}" class="nav-link">로그인</a>
+                <a th:href="@{/member/signup}" class="nav-btn">회원가입</a>
+            </th:block>
+
+            <!-- 2. 로그인 상태 (일반 회원 + 관리자 공통) -->
+            <th:block th:if="${session.loginMember != null}">
+                <span class="user-greeting">
+                    <strong th:text="${session.loginMember.loginId}"></strong>님
+                </span>
+                <a th:href="@{/member/my-page}" class="nav-link">마이페이지</a>
+                <a th:href="@{/quiz/play}" class="nav-link">퀴즈 풀기</a>
+
+                <!-- 3. 관리자(ADMIN) 전용 메뉴 -->
+                <th:block th:if="${session.loginMember.role.name() == 'ADMIN'}">
+                    <a th:href="@{/admin/quiz}" class="nav-link admin-link">퀴즈 관리</a>
+                    <a th:href="@{/admin/member}" class="nav-link admin-link">회원 관리</a>
+                </th:block>
+
+                <!-- 로그아웃 (POST 방식 필수) -->
+                <form th:action="@{/member/logout}" method="post" class="inline-form">
+                    <button type="submit" class="nav-btn-outline">로그아웃</button>
+                </form>
+            </th:block>
+        </nav>
+    </div>
+    <!-- 전체 페이지 비밀번호 표시/숨김 토글 스크립트 -->
+    <script th:src="@{/js/password-toggle.js}" defer></script>
+</header>
+
+</body>
+</html>
+
+===== D:\spring-work\oxquiz\src\main\resources\templates\member\login.html =====
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>로그인</title>
+    <link rel="stylesheet" th:href="@{/css/style.css}">
+</head>
+<body>
+
+<div th:replace="~{fragments/header :: header}"></div>
+
+<main class="container">
+    <div class="card card-narrow">
+        <h2 class="page-title">로그인</h2>
+
+        <div th:if="${message}" th:text="${message}" class="alert alert-success"></div>
+        <div th:if="${error}" th:text="${error}" class="alert alert-error"></div>
+
+        <form th:action="@{/member/login}" method="post">
+            <div class="form-group">
+                <label for="loginId">아이디</label>
+                <input type="text" id="loginId" name="loginId" class="form-control" required>
+            </div>
+            <div class="form-group">
+                <label for="password">비밀번호</label>
+                <input type="password" id="password" name="password" class="form-control" required>
+            </div>
+            <button type="submit" class="btn btn-primary btn-full">로그인</button>
+        </form>
+
+        <div class="form-footer">
+            계정이 없으신가요? <a th:href="@{/member/signup}">회원가입</a>
+        </div>
+    </div>
+</main>
+</body>
+</html>
+
+===== D:\spring-work\oxquiz\src\main\resources\templates\member\my-page.html =====
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>마이페이지</title>
+    <link rel="stylesheet" th:href="@{/css/style.css}">
+</head>
+<body>
+<div th:replace="~{fragments/header :: header}"></div>
+
+<main class="container">
+    <div class="card card-narrow">
+        <h2 class="page-title">마이페이지</h2>
+
+        <!-- 비밀번호 변경 완료 등 안내 문구 -->
+        <div th:if="${message}" th:text="${message}" class="alert alert-success"></div>
+
+        <!-- 승인 대기 상태일 때만 출력 -->
+        <p th:if="${member.status.name() == 'PENDING'}" class="badge badge-pending" style="margin-bottom: 16px;">승인 대기 중</p>
+
+        <table class="data-table">
+            <tbody>
+            <tr>
+                <th>아이디</th>
+                <td th:text="${member.loginId}"></td>
+            </tr>
+            <tr>
+                <th>맞힌 문제</th>
+                <td th:text="${member.answerTrue}"></td>
+            </tr>
+            <tr>
+                <th>틀린 문제</th>
+                <td th:text="${member.answerFalse}"></td>
+            </tr>
+            <tr>
+                <th>정답률</th>
+                <!-- 소수점 첫째 자리까지 표시 -->
+                <td th:text="${#numbers.formatDecimal(correctRate, 1, 1)} + '%'"></td>
+            </tr>
+            </tbody>
+        </table>
+
+        <div class="btn-group" style="flex-direction: column;">
+            <!-- 승인된 회원에게만 퀴즈 링크 출력 -->
+            <a th:if="${member.status.name() == 'APPROVED'}"
+               th:href="@{/quiz/play}"
+               class="btn btn-primary btn-full">퀴즈 풀러 가기</a>
+
+            <!-- 일반 회원 / 관리자 본인 비밀번호 변경 -->
+            <a th:href="@{/member/password}" class="btn btn-secondary btn-full">비밀번호 변경</a>
+        </div>
+
+        <div class="form-footer">
+            <a th:href="@{/}">메인으로</a>
+        </div>
+    </div>
+</main>
+
+</body>
+</html>
+
+===== D:\spring-work\oxquiz\src\main\resources\templates\member\password.html =====
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>비밀번호 변경</title>
+    <link rel="stylesheet" th:href="@{/css/style.css}">
+</head>
+<body>
+<div th:replace="~{fragments/header :: header}"></div>
+
+<main class="container">
+    <div class="card card-narrow">
+        <h2 class="page-title">비밀번호 변경</h2>
+
+        <div th:if="${error}" th:text="${error}" class="alert alert-error"></div>
+
+        <form th:action="@{/member/password}" method="post">
+            <div class="form-group">
+                <label for="currentPassword">현재 비밀번호</label>
+                <input type="password" id="currentPassword" name="currentPassword" class="form-control" required>
+            </div>
+
+            <div class="form-group">
+                <label for="newPassword">새 비밀번호</label>
+                <input type="password" id="newPassword" name="newPassword" class="form-control" required>
+            </div>
+
+            <div class="form-group">
+                <label for="confirmPassword">새 비밀번호 확인</label>
+                <input type="password" id="confirmPassword" name="confirmPassword" class="form-control" required>
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-full">변경하기</button>
+        </form>
+
+        <div class="form-footer">
+            <a th:href="@{/member/my-page}">마이페이지로</a>
+            <th:block th:if="${session.loginMember.role.name() == 'ADMIN'}">
+                &nbsp;|&nbsp;
+                <a th:href="@{/admin/member}">회원 관리로</a>
+            </th:block>
+        </div>
+    </div>
+</main>
+</body>
+</html>
+
+===== D:\spring-work\oxquiz\src\main\resources\templates\member\signup.html =====
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>회원가입</title>
+    <link rel="stylesheet" th:href="@{/css/style.css}">
+</head>
+<body>
+<div th:replace="~{fragments/header :: header}"></div>
+
+<main class="container">
+    <div class="card card-narrow">
+        <h2 class="page-title">회원가입</h2>
+
+        <div th:if="${error}" th:text="${error}" class="alert alert-error"></div>
+
+        <form th:action="@{/member/signup}" method="post">
+            <div class="form-group">
+                <label for="loginId">아이디</label>
+                <input type="text" id="loginId" name="loginId" class="form-control" required>
+            </div>
+            <div class="form-group">
+                <label for="password">비밀번호</label>
+                <input type="password" id="password" name="password" class="form-control" required>
+            </div>
+            <button type="submit" class="btn btn-primary btn-full">가입하기</button>
+        </form>
+
+        <div class="form-footer">
+            이미 계정이 있으신가요? <a th:href="@{/member/login}">로그인</a>
+        </div>
+    </div>
+</main>
+</body>
+</html>
+
+===== D:\spring-work\oxquiz\src\main\resources\templates\quiz\play.html =====
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>퀴즈 풀기</title>
+    <link rel="stylesheet" th:href="@{/css/style.css}">
+    <style>
+        .quiz-box { text-align: center; }
+        .quiz-question {
+            padding: 48px 20px;
+            background-color: #f6f4ef;
+            border: 2px solid #141414;
+            border-radius: 12px;
+            font-size: 21px;
+            font-weight: 800;
+            color: #141414;
+            margin-bottom: 20px;
+        }
+        .quiz-guide {
+            padding: 10px 14px;
+            background-color: #fef9c3;
+            border: 2px solid #141414;
+            border-radius: 10px;
+            color: #141414;
+            font-size: 14px;
+            font-weight: 700;
+            margin-bottom: 18px;
+        }
+        .quiz-buttons { display: flex; gap: 14px; }
+        .quiz-buttons button {
+            flex: 1;
+            padding: 18px;
+            border: 2px solid #141414;
+            border-radius: 12px;
+            font-family: 'Space Grotesk', sans-serif;
+            font-size: 40px;
+            font-weight: 700;
+            color: #ffffff;
+            cursor: pointer;
+            box-shadow: 4px 4px 0 #141414;
+            transition: transform 0.12s, box-shadow 0.12s;
+        }
+        .quiz-buttons button:hover {
+            transform: translate(-2px, -2px);
+            box-shadow: 6px 6px 0 #141414;
+        }
+        .quiz-buttons button:active {
+            transform: translate(2px, 2px);
+            box-shadow: 2px 2px 0 #141414;
+        }
+        .quiz-buttons .btn-o { background-color: #2563eb; }
+        .quiz-buttons .btn-x { background-color: #ef4444; }
+    </style>
+</head>
+<body>
+<div th:replace="~{fragments/header :: header}"></div>
+
+<main class="container">
+    <div class="card card-narrow quiz-box">
+        <div class="quiz-question">
+            <span th:if="${message != null}" th:text="${message}"></span>
+            <span th:if="${quiz != null}" th:text="${quiz.content}"></span>
+        </div>
+
+        <div th:if="${quiz != null}">
+            <p class="quiz-guide">O 또는 X 를 눌러 보세요!</p>
+
+            <form class="quiz-buttons" th:action="@{/quiz/check}" method="post">
+                <input type="hidden" name="quizId" th:value="${quiz.id}">
+                <button type="submit" class="btn-o" name="userAnswer" value="true">O</button>
+                <button type="submit" class="btn-x" name="userAnswer" value="false">X</button>
+            </form>
+        </div>
+    </div>
+</main>
+</body>
+</html>
+
+===== D:\spring-work\oxquiz\src\main\resources\templates\quiz\result.html =====
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>퀴즈 결과</title>
+    <link rel="stylesheet" th:href="@{/css/style.css}">
+    <style>
+        .quiz-box { text-align: center; }
+        .result-card {
+            padding: 32px 20px;
+            background-color: #f6f4ef;
+            border: 2px solid #141414;
+            border-radius: 12px;
+            margin-bottom: 20px;
+        }
+        .result-card h2 {
+            font-size: 26px;
+            font-weight: 800;
+            margin-bottom: 14px;
+        }
+        .result-card p {
+            font-size: 16px;
+            color: #3f3f46;
+            margin-bottom: 8px;
+        }
+        .result-right { color: #2563eb; }
+        .result-wrong { color: #ef4444; }
+    </style>
+</head>
+<body>
+<div th:replace="~{fragments/header :: header}"></div>
+
+<main class="container">
+    <div class="card card-narrow quiz-box">
+        <div class="result-card">
+            <h2 th:classappend="${correct ? 'result-right' : 'result-wrong'}"
+                th:text="${correct ? '정답입니다!' : '오답입니다.'}"></h2>
+            <p th:text="${quiz.content}"></p>
+            <p>정답 : <strong th:text="${quiz.answer ? 'O' : 'X'}"></strong></p>
+        </div>
+
+        <a class="btn btn-primary btn-full" th:href="@{/quiz/play}">다음 문제 풀기</a>
+    </div>
+</main>
+</body>
+</html>
+
+===== D:\spring-work\oxquiz\src\test\java\com\my\oxquiz\OxquizApplicationTests.java =====
+package com.my.oxquiz;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+
+@SpringBootTest
+class OxquizApplicationTests {
+
+	@Test
+	void contextLoads() {
+	}
+
+}
+
+===== D:\spring-work\oxquiz\build.gradle =====
+plugins {
+	id 'java'
+	id 'org.springframework.boot' version '4.2.0'
+	id 'io.spring.dependency-management' version '1.1.7'
+}
+
+group = 'com.my'
+version = '0.0.1-SNAPSHOT'
+
+java {
+	toolchain {
+		languageVersion = JavaLanguageVersion.of(17)
+	}
+}
+
+repositories {
+	mavenCentral()
+}
+
+dependencies {
+	implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+	implementation 'org.springframework.boot:spring-boot-starter-thymeleaf'
+	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+	compileOnly 'org.projectlombok:lombok'
+	runtimeOnly 'com.mysql:mysql-connector-j'
+	annotationProcessor 'org.projectlombok:lombok'
+	testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'
+	testImplementation 'org.springframework.boot:spring-boot-starter-thymeleaf-test'
+	testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+	testCompileOnly 'org.projectlombok:lombok'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+	testAnnotationProcessor 'org.projectlombok:lombok'
+	implementation 'org.springframework.security:spring-security-crypto'
+}
+
+tasks.named('test') {
+	useJUnitPlatform()
+}
+

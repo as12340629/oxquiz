@@ -71,6 +71,11 @@
                 <button type="submit" class="btn-x" name="userAnswer" value="false">X</button>
             </form>
         </div>
+
+        <!-- 남은 문제가 없을 때 카드 내부 하단에 다시 풀기 버튼 표시 -->
+        <div th:if="${quiz == null}">
+            <a class="btn btn-primary btn-full" th:href="@{/quiz/play}">처음부터 다시 풀기</a>
+        </div>
     </div>
 </main>
 </body>
